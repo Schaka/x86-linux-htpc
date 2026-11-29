@@ -70,9 +70,9 @@ combined_series_patch() {
 	tarball="$(find "${sources}" -maxdepth 1 -name 'linux-*.tar.xz' -print -quit)"
 	[[ -n "${tarball}" ]] || fail "The source package has no linux-*.tar.xz."
 	work="$(mktemp -d)"
-	# The series changes only files below these folders.
-	tar -xf "${tarball}" -C "${work}" --strip-components=1 \
-		--wildcards '*/Makefile' '*/drivers/gpu' '*/drivers/video' '*/include'
+	# The complete tarball, because a patch of the series can change any
+	# folder, for example sound/hda.
+	tar -xf "${tarball}" -C "${work}" --strip-components=1
 	git -C "${work}" init --quiet
 	git -C "${work}" add --all
 	git -C "${work}" -c user.name=build -c user.email=build@localhost commit --quiet -m vanilla
@@ -131,6 +131,10 @@ main() {
 		# The dependency list of the full spec is longer than this build
 		# needs. The extra packages do no harm in a build system.
 		dnf builddep -y "${spec}"
+		# A build dependency can update libzstd and leave the program zstd
+		# of an older image behind. The kernel build then stops at the
+		# compression of the image with "incorrect library version".
+		dnf upgrade -y zstd libzstd
 	fi
 
 	use_sha512hmac_fallback_if_needed

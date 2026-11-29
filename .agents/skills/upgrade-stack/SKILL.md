@@ -13,7 +13,7 @@ The Dolby Vision stack has layers, and each layer depends on the layer below it.
 |---|---|---|
 | Kernel | The Fedora kernel build is the argument of the build script. The series fits one Linux version, named in the header of `kernel/patches/series`. | `kernel/build-in-container.sh` |
 | libreelec-x86-DV | `UPSTREAM_COMMIT` in `kernel/upstream.conf`. The kernel series and `cb1/build.sh` both read it. | Not built |
-| FFmpeg, libplacebo, CB1 | `CB1/config/dependencies.json` and the `CB1/` folder of the upstream tree at `UPSTREAM_COMMIT` | `cb1/build-in-container.sh` |
+| FFmpeg, libplacebo, CB1 | The fork commits in the package files and `config/cb1-versions.json` of the upstream tree at `UPSTREAM_COMMIT` | `cb1/build-in-container.sh` |
 | mpv | `mpv_commit` in `mpv/build.sh` | `cb1/build-in-container.sh` |
 
 Each layer depends on the ones above it in this list:
@@ -42,7 +42,7 @@ Each layer depends on the ones above it in this list:
 
 Skip this part if the commit does not move.
 
-1. Clone the upstream project into a temporary folder outside of the repository. Read the release notes. Run `git diff --stat OLD NEW` for the paths that this repository reads: `packages/linux/patches/default/`, `projects/Generic/patches/linux/`, `projects/Generic/patches/ffmpeg/`, `packages/addons/addon-depends/multimedia-tools-depends/libplacebo/patches/`, `packages/multimedia/ffmpeg/package.mk`, `config/` and `CB1/`.
+1. Clone the upstream project into a temporary folder outside of the repository. Read the release notes. Run `git diff --stat OLD NEW` for the paths that this repository reads: `packages/linux/patches/default/`, `projects/Generic/patches/linux/`, `packages/multimedia/ffmpeg/package.mk`, `packages/addons/addon-depends/multimedia-tools-depends/libplacebo/package.mk`, `packages/multimedia/cb1-engine/`, `packages/mediacenter/kodi/package.mk` and `config/`.
 2. Change `UPSTREAM_COMMIT` in `kernel/upstream.conf`.
 3. Update `kernel/patches/series`:
    1. For each `upstream` line, write the new SHA256 of the file at the new commit (`git show NEW:PATH | sha256sum`). Remove the line if upstream removed the file.
@@ -71,12 +71,26 @@ Skip this part if the commit does not move.
 
 ## 4. FFmpeg, libplacebo and CB1
 
-1. `cb1/build.sh` reads the pinned versions from the upstream tree at `UPSTREAM_COMMIT`. The FFmpeg version, its URL and its checksum, and the libplacebo revision come from `CB1/config/dependencies.json`. The CB1 version comes from `config/cb1-versions.json`. This repository needs no other change for a new version.
+1. `cb1/build.sh` reads the pinned versions from the upstream tree at `UPSTREAM_COMMIT`. The repositories, commits and checksums of the FFmpeg and libplacebo forks come from `CB1_FFMPEG_SOURCE_*` in `packages/multimedia/ffmpeg/package.mk` and `CB1_PLACEBO_SOURCE_*` in `packages/addons/addon-depends/multimedia-tools-depends/libplacebo/package.mk`. The CB1 revision and version come from `config/cb1-versions.json`. The local patches in `cb1/patches/` are the only part of this repository that a new fork commit can need to change. The next section describes them.
 2. Load the skill `update-cb1`. It lists the upstream files to compare, the mpv patch for each changed CB1 call, and the CB1 tests. Then continue here.
 3. Run the build in the background: `cb1/build-in-container.sh FEDORA_RELEASE OUTPUT_DIR`. It builds FFmpeg, libplacebo, CB1 and mpv, because mpv must link the exact new libraries. The result is `OUTPUT_DIR/x86-linux-htpc-cb1-fcFEDORA_RELEASE.tar.gz`.
 4. Make sure that the file `opt/x86-linux-htpc/cb1/libreelec-x86-DV-commit` in the archive holds `UPSTREAM_COMMIT`. Use `tar -xzOf ARCHIVE opt/x86-linux-htpc/cb1/libreelec-x86-DV-commit`.
 5. Keep the archive of the working build. The libraries have the absolute run path `/opt/x86-linux-htpc/cb1`, so a renamed old folder is not a fallback. The mpv of the distribution stays the fallback player.
 6. Ask the user. Then remove the old folder `/opt/x86-linux-htpc/cb1`, so that no old library stays, and extract the archive with `tar -xzf ARCHIVE -C /`.
+
+## Local patches of the forks
+
+`cb1/patches/NAME/` holds the patches of this repository for the fork NAME, for example `cb1/patches/libplacebo/`. Each patch fixes a problem that upstream does not fix yet. Its header says why it exists, how to test the problem, and when to remove it. Its line `Fork-commit: COMMIT` names the fork commit that the patch was tested with. `cb1/build.sh` applies a patch only to this commit, so the build stops at each new fork commit until the patch is tested again.
+
+If the build stops with "The fork moved from OLD to NEW":
+
+1. Read the header of the patch.
+2. Move the patch out of the repository for a moment, for example into a temporary folder. Build without it with `cb1/build-in-container.sh`.
+3. Do the test of the header on the HTPC. Load the skill `test-on-hardware`. For `0001-cb1-basic-hdr10-ipt-tone-curve.patch`, play a 4K 60 Hz Dolby Vision profile 5 video with `--cb1=hdr10 --drm-dvbridge=hdr10 --drm-format=xrgb2101010 --drm-mode=3840x2160@60`. Read the mpv property `frame-drop-count` 6 seconds and 14 seconds after the start.
+4. If the problem is gone without the patch, delete the patch with `git rm`. Remove the patch from `docs/cb1-integration.md` and update the limit in `docs/status.md`.
+5. If the problem stays, put the patch back. If it does not apply, change it for the new fork code. Set `Fork-commit` to NEW, build with the patch and do the test again.
+
+If the build stops with "Upstream already contains", upstream has the same change. Delete the patch and do step 4.
 
 ## 5. mpv
 

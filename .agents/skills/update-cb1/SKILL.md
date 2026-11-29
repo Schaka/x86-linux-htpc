@@ -16,6 +16,8 @@ mpv links the CB1 library `libdvbridge_core.a`, which `cb1/build.sh` builds from
 3. Ask the user before each install on the HTPC. A build in a container needs no approval. Load the skill `test-on-hardware` before you touch the machine.
 4. Keep the mpv changes as the small patches in `mpv/patches/`, one patch for each topic. Do not copy the mpv source into the repository.
 
+A new commit of the FFmpeg or libplacebo fork stops the build while a local patch in `cb1/patches/` names the old commit. Follow "Local patches of the forks" in the skill `upgrade-stack`. Never only change the `Fork-commit` line without the test.
+
 ## 1. Find out what changed
 
 Clone libreelec-x86-DV into a temporary folder outside of the repository. Run `git diff OLD NEW` for these paths, with OLD as the current `UPSTREAM_COMMIT`:
@@ -23,12 +25,11 @@ Clone libreelec-x86-DV into a temporary folder outside of the repository. Run `g
 | Path | What a change means |
 |---|---|
 | `config/cb1-versions.json` | The CB1 version. `cb1/build.sh` writes it into `cb1.pc`. |
-| `CB1/config/dependencies.json` | New FFmpeg or libplacebo versions. `cb1/build.sh` reads them, so the build follows without a change here. |
-| `CB1/patches/ffmpeg/`, `CB1/patches/libplacebo/` | New fields in the side data or in the render parameters. mpv sees them only through CB1, unless a field of `pl_frame` or `mp_image` changes. |
-| `CB1/src/*.h`, `CB1/docs/API.md` | The API. Each changed call that mpv uses needs a change in a patch. The table in part 2 names the patch. |
+| `CB1_FFMPEG_SOURCE_*` in `packages/multimedia/ffmpeg/package.mk`, `CB1_PLACEBO_SOURCE_*` in `packages/addons/addon-depends/multimedia-tools-depends/libplacebo/package.mk` | New commits of the FFmpeg and libplacebo forks. `cb1/build.sh` reads them, so the build follows without a change here. Compare the two commits of each fork for new fields in the side data or in the render parameters. mpv sees them only through CB1, unless a field of `pl_frame` or `mp_image` changes. |
+| `src/*.h`, `docs/API.md` of the CB1 repository, at the old and the new `CB1.revision` | The API. Each changed call that mpv uses needs a change in a patch. The table in part 2 names the patch. |
 | `packages/multimedia/ffmpeg/package.mk`, the libplacebo `package.mk` | New configure options. Copy them into `cb1/build.sh`, and say why in a comment. |
-| `projects/Generic/patches/kodi/kodi-9990-cb1-video.patch` | The Kodi renderer (`DVBridgeGLES.cpp`): the order of the calls, the options before each frame, the HDR10 and FEL paths. mpv follows the same order. |
-| `projects/Generic/patches/kodi/kodi-9992-cb1-display.patch` | The connector state (`DVBridgeState.cpp`): the properties and values for each mode |
+| `xbmc/cores/VideoPlayer/VideoRenderers/DVBridgeGLES.cpp` of the Kodi fork (`CB1_KODI_SOURCE_COMMIT`) | The Kodi renderer: the order of the calls, the options before each frame, the HDR10 and FEL paths. mpv follows the same order. |
+| `xbmc/windowing/gbm/drm/DVBridgeState.cpp` of the Kodi fork | The connector state: the properties and values for each mode |
 
 Read the release notes of the commit. Write down each change that touches a row of the table.
 

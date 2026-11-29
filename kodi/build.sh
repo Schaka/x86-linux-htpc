@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# Builds Kodi with the CB1 engine, at the Kodi version and with the patches
-# of the pinned libreelec-x86-DV commit.
+# Builds Kodi with the CB1 engine, from the Kodi fork and the CB1 revision
+# that the pinned libreelec-x86-DV commit names.
 #
 #   kodi/build.sh [CB1_PREFIX] [PREFIX]
 #   kodi/build.sh /opt/x86-linux-htpc/cb1 /opt/x86-linux-htpc/kodi
 #
 # Run cb1/build.sh with CB1_PREFIX first. Kodi links the FFmpeg and the
 # libplacebo of that build, and its run path points there. The Kodi build
-# compiles the CB1 engine from the CB1 sources of libreelec-x86-DV itself.
+# compiles the CB1 engine from the CB1 repository, at the revision that
+# libreelec-x86-DV names.
 #
 # Kodi runs on its own VT with the GBM platform and OpenGL ES, as the
 # Generic image of libreelec-x86-DV does. The patches of LibreELEC for its
@@ -19,7 +20,7 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cache_root="${XDG_CACHE_HOME:-${HOME}/.cache}/x86-linux-htpc"
-jobs="$(nproc)"
+jobs="${HTPC_BUILD_JOBS:-$(nproc)}"
 
 fail() {
 	printf 'ERROR: %s\n' "$*" >&2
@@ -58,9 +59,38 @@ download_checked() {
 		fail "Checksum mismatch for ${file}. Delete it and run the script again."
 }
 
-# Reads a variable such as PKG_VERSION from the Kodi package of LibreELEC.
+# Reads a variable such as CB1_KODI_SOURCE_COMMIT from the Kodi package of
+# LibreELEC.
 package_value() {
-	sed -n "s/^$1=\"\(.*\)\"$/\1/p" "${upstream}/packages/mediacenter/kodi/package.mk"
+	sed -n "s/^$1=\"\(.*\)\"$/\1/p" "${upstream}/packages/mediacenter/kodi/package.mk" | head -n 1
+}
+
+# Reads one value of a JSON file of the upstream tree, for example
+# "CB1.revision".
+json_value() {
+	python3 -I -c 'import json, sys
+value = json.load(open(sys.argv[1]))
+for key in sys.argv[2].split("."):
+    value = value[key]
+print(value)' "${upstream}/$1" "$2"
+}
+
+# The CB1 engine at the pinned revision, with the patches that libreelec-x86-DV
+# applies to it. The patches make the engine build against desktop OpenGL as
+# well. The build for OpenGL ES stays the same.
+prepare_cb1_engine() {
+	local destination="$1" repository revision source patch_file
+	repository="$(sed -n 's/^PKG_SITE="\(.*\)"$/\1/p' "${upstream}/packages/multimedia/cb1-engine/package.mk")"
+	revision="$(json_value config/cb1-versions.json CB1.revision)"
+	source="${cache_root}/cb1/CB1-${revision}"
+	checkout_commit "${repository}" "${revision}" "${source}"
+	cp -a "${source}" "${destination}"
+	for patch_file in "${upstream}/packages/multimedia/cb1-engine/patches/${revision}"/*.patch; do
+		[[ -e "${patch_file}" ]] || continue
+		patch -d "${destination}" -p1 --forward --no-backup-if-mismatch --quiet <"${patch_file}" ||
+			fail "Patch does not apply: ${patch_file}"
+		info "Applied $(basename "${patch_file}")"
+	done
 }
 
 # Kodi needs a newer libdisplay-info than some distributions have, for
@@ -77,7 +107,7 @@ build_libdisplay_info() {
 	info "Building libdisplay-info ${version}"
 	meson setup "${work}/libdisplay-info-build" "${work}/libdisplay-info-${version}" \
 		--prefix="${prefix}" --libdir=lib --buildtype=release >&2
-	ninja -C "${work}/libdisplay-info-build" install >&2
+	ninja -C "${work}/libdisplay-info-build" -j"${jobs}" install >&2
 }
 
 # The HDR10 AI of CB1 estimates the Dolby Vision brightness metadata of an
@@ -140,17 +170,6 @@ build_python() {
 		fail "The Python of Kodi misses a module."
 }
 
-kodi_patches() {
-	# The patches of the Kodi package that also fit a normal distribution:
-	# key maps for remotes, the menu language and the headers-only build.
-	# The 1000 series is for the LibreELEC system.
-	printf '%s\n' "${upstream}"/packages/mediacenter/kodi/patches/9*.patch
-	# The CB1 patches of the Generic x86 project. The two patches of the
-	# blur font style build on the patch 1002 of the 1000 series. Only a
-	# skin can use this style, and Estuary does not, so they stay out.
-	printf '%s\n' "${upstream}"/projects/Generic/patches/kodi/*.patch | grep -v -- '-blur-'
-}
-
 main() {
 	[[ $# -le 2 ]] || fail "Usage: kodi/build.sh [CB1_PREFIX] [PREFIX]"
 	local cb1_prefix="${1:-/opt/x86-linux-htpc/cb1}" prefix="${2:-/opt/x86-linux-htpc/kodi}"
@@ -164,28 +183,29 @@ main() {
 	upstream="${cache_root}/cb1/libreelec-x86-DV-${commit}"
 	checkout_commit "$(upstream_value UPSTREAM_REPO)" "${commit}" "${upstream}"
 
-	local version sha256 archive
-	version="$(package_value PKG_VERSION)"
-	sha256="$(package_value PKG_SHA256)"
+	# The fork of Kodi holds the CB1 patches and the Generic patches of
+	# LibreELEC, so no patch follows.
+	local repository version sha256 archive
+	repository="$(package_value CB1_KODI_SOURCE_REPOSITORY)"
+	version="$(package_value CB1_KODI_SOURCE_COMMIT)"
+	sha256="$(package_value CB1_KODI_SOURCE_SHA256)"
 	archive="${cache_root}/kodi/kodi-${version}.tar.gz"
-	download_checked "https://github.com/xbmc/xbmc/archive/${version}.tar.gz" "${sha256}" "${archive}"
+	download_checked "${repository}/archive/${version}.tar.gz" "${sha256}" "${archive}"
 
 	# Global, because the EXIT trap runs after main returns.
 	work="$(mktemp -d)"
 	trap 'rm -rf "${work}"' EXIT
-	tar -xzf "${archive}" -C "${work}"
-	local source="${work}/xbmc-${version}" patch_file
-	while read -r patch_file; do
-		patch -d "${source}" -p1 --forward --no-backup-if-mismatch --quiet <"${patch_file}" ||
-			fail "Patch does not apply: ${patch_file}"
-		info "Applied $(basename "${patch_file}")"
-	done < <(kodi_patches)
+	local source="${work}/kodi"
+	mkdir "${source}"
+	tar -xzf "${archive}" -C "${source}" --strip-components=1
+	local cb1_source="${work}/cb1"
+	prepare_cb1_engine "${cb1_source}"
 
 	export PKG_CONFIG_PATH="${prefix}/lib/pkgconfig:${cb1_prefix}/lib/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
 	build_libdisplay_info
 	build_lightgbm
 	build_python
-	local model="${upstream}/packages/mediacenter/kodi/cb1-model"
+	local model="${cb1_source}/models/l1l3"
 	local model_dir="${prefix}/share/cb1/l1l3"
 
 	info "Building Kodi ${version}"
@@ -208,7 +228,7 @@ main() {
 		-DCB1_L1L3_BUNDLE_CONTRACT="${model}/contract" \
 		-DCB1_LIGHTGBM_INCLUDE_DIR="${prefix}/include" \
 		-DCB1_LIGHTGBM_LIBRARY="${prefix}/lib/lib_lightgbm.so" \
-		-DDVBRIDGE_SOURCE_DIR="${upstream}/CB1/src" \
+		-DDVBRIDGE_SOURCE_DIR="${cb1_source}/src" \
 		-DFFMPEG_PATH="${cb1_prefix}" -DENABLE_INTERNAL_FFMPEG=OFF \
 		-DPYTHON_PATH="${prefix}" -DPYTHON_VER="${python_version}" \
 		-DENABLE_VAAPI=ON -DENABLE_CEC=ON \

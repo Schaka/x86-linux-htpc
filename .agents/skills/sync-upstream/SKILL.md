@@ -22,3 +22,4 @@ description: Use when you update the fixed version of an external project that t
 1. Download external code at build time. Do not copy external source trees into this repository.
 2. Fix each external part to one commit, one tag or one checksum. Do not build from a moving branch.
 3. Make sure that each download has a checksum or comes from a signed tag.
+4. A local patch of this repository for an upstream fork names the fork commit that it was tested with (`Fork-commit:`). When upstream fixes the problem, delete the patch. The section "Local patches of the forks" in the skill `upgrade-stack` has the test.

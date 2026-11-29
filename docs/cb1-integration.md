@@ -1,14 +1,14 @@
 # CB1 integration
 
-This page explains how a player uses the CB1 engine, and where each part goes in mpv. The facts come from the CB1 source and the Kodi patches of libreelec-x86-DV, at the commit in [kernel/upstream.conf](../kernel/upstream.conf):
+This page explains how a player uses the CB1 engine, and where each part goes in mpv. The facts come from the CB1 source and the Kodi fork that libreelec-x86-DV names, at the commit in [kernel/upstream.conf](../kernel/upstream.conf). libreelec-x86-DV names a commit of a fork for CB1, FFmpeg, libplacebo and Kodi:
 
-| Source | Path in libreelec-x86-DV |
-|---|---|
-| CB1 library and its documents | `CB1/src/`, `CB1/docs/API.md`, `CB1/docs/BUILD.md` |
-| FFmpeg and libplacebo changes of CB1 | `CB1/patches/ffmpeg/`, `CB1/patches/libplacebo/` |
-| Pinned FFmpeg and libplacebo versions | `CB1/config/dependencies.json` |
-| Kodi renderer | `projects/Generic/patches/kodi/kodi-9990-cb1-video.patch`, file `DVBridgeGLES.cpp` |
-| Kodi display and DRM state | `kodi-9992-cb1-display.patch`, files `DVBridgeState.cpp` and `WinSystemGbmGLESContext.cpp` |
+| Source | Where libreelec-x86-DV names it | Path in the source |
+|---|---|---|
+| CB1 library and its documents | `CB1.revision` in `config/cb1-versions.json`, repository `PKG_SITE` in `packages/multimedia/cb1-engine/package.mk` | `src/`, `docs/API.md`, `docs/BUILD.md` |
+| FFmpeg with the CB1 changes | `CB1_FFMPEG_SOURCE_*` in `packages/multimedia/ffmpeg/package.mk` | The FFmpeg fork |
+| libplacebo with the CB1 changes | `CB1_PLACEBO_SOURCE_*` in `packages/addons/addon-depends/multimedia-tools-depends/libplacebo/package.mk` | The libplacebo fork |
+| Kodi renderer | `CB1_KODI_SOURCE_*` in `packages/mediacenter/kodi/package.mk` | `xbmc/cores/VideoPlayer/VideoRenderers/DVBridgeGLES.cpp` of the Kodi fork |
+| Kodi display and DRM state | The same Kodi fork | `xbmc/windowing/gbm/drm/DVBridgeState.cpp` and `xbmc/windowing/gbm/WinSystemGbmGLESContext.cpp` |
 
 ## What CB1 is
 
@@ -26,7 +26,7 @@ The interface uses FFmpeg and libplacebo types. It is not a stable binary interf
 
 | Requirement | Reason |
 |---|---|
-| FFmpeg 9.0 with the CB1 patches | The patches add the raw RPU bytes and the extension blocks to the Dolby Vision side data of each frame. CB1 reads these fields. |
+| FFmpeg 9.0.2 with the CB1 patches | The patches add the raw RPU bytes and the extension blocks to the Dolby Vision side data of each frame. CB1 reads these fields. |
 | libplacebo at the pinned commit with the CB1 patches | CB1 renders with libplacebo and uses new fields of `pl_render_params` and `pl_color_map_params` |
 | OpenGL ES 3 through EGL | CB1 creates its renderer from a libplacebo GPU of type `pl_opengl`. It draws into GL framebuffers. Vulkan is not supported. |
 | DRM master on its own VT | TV-led Dolby Vision needs bit-exact pixels on the HDMI link. A compositor changes the pixels. |
@@ -115,9 +115,17 @@ The HDR10 mode uses the table above with these changes:
 
 `DVBRIDGE_HDR10_DEEP_COLOR` makes the kernel refuse a link with fewer than 10 bits. The kernel accepts it only in the same commit as the HDR metadata and the BT.2020 colorspace.
 
+## Local patches of the forks
+
+`cb1/build.sh` builds FFmpeg and libplacebo from the forks that libreelec-x86-DV names. `cb1/patches/NAME/` holds the patches of this repository for the fork NAME. Each patch fixes a problem that upstream does not fix yet. Its header says why, and its line `Fork-commit:` names the fork commit that it was tested with. The build applies a patch only to this commit. At a new fork commit, the build stops until the patch is tested again, and it also stops if the fork already contains the patch. The skill `upgrade-stack` has the steps.
+
+| Patch | Content |
+|---|---|
+| `libplacebo/0001-cb1-basic-hdr10-ipt-tone-curve.patch` | The Basic HDR10 mode of CB1 applies the tone curve to the IPT intensity, as with libplacebo 7.372. libplacebo 7.387 applies it to the gain of the maximum RGB channel, with a PQ round trip. On an N100 class GPU at 4K 60 Hz, the new path drops about 65 frames in 8 seconds, and the patched path 7 to 8. The patch changes only calls with `film_strength` 0. The Basic mode of CB1 is such a call, and the default of libplacebo is 0.3. |
+
 ## The places in mpv
 
-mpv 0.41 has all the parts that the integration needs. Four patches in `mpv/patches/` hold the changes. mpv links the CB1 library, so the patches contain no code of CB1. They contain only the code between mpv and the CB1 calls.
+mpv 0.41 has all the parts that the integration needs. Five patches in `mpv/patches/` hold the changes. mpv links the CB1 library, so the patches contain no code of CB1. They contain only the code between mpv and the CB1 calls.
 
 | Patch | Content |
 |---|---|
@@ -125,6 +133,7 @@ mpv 0.41 has all the parts that the integration needs. Four patches in `mpv/patc
 | `0002-cb1-output.patch` | The option `--cb1`, the adapter `video/out/gpu_next/cb1.c` and the build option `-Dcb1=enabled` |
 | `0003-cb1-fel-decoder.patch` | The option `--vd-lavc-dovi-fel`, the EL decoder `video/decode/cb1_fel.c` and the `hvcE` configuration in the Matroska demuxer |
 | `0004-drm-own-vt.patch` | The options `--drm-vt` and `--drm-master-wait`, so that mpv without root takes the screen on its own VT. A missing display mode falls back to the preferred mode. mpv needs libsystemd for the call to logind. |
+| `0005-drm-hdr-target.patch` | libplacebo renders in the color space that the DRM output sends to the display. Without it, the OpenGL swapchain reports SDR, and an HDR10 video gets an SDR picture with tone mapping inside a PQ signal. |
 
 | Part | File in mpv | Change |
 |---|---|---|

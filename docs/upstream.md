@@ -4,10 +4,10 @@ The HTPC uses many external projects. This page lists them and shows how the pro
 
 | Project | Used for | How the project gets it |
 |---|---|---|
-| [libreelec-x86-DV](https://github.com/CroqueMr/libreelec-CB1), with the GitHub name libreelec-CB1 | The kernel display patches, the CB1 engine and the patched Kodi, FFmpeg and libplacebo | The build scripts download a fixed commit, the release R1.0.1-RC3. Patches that need a change for the distribution kernel are in this repository. |
+| [libreelec-x86-DV](https://github.com/CroqueMr/libreelec-CB1), with the GitHub name libreelec-CB1 | The kernel display patches, the CB1 engine and the patched Kodi, FFmpeg and libplacebo | The build scripts download a fixed commit, the release R1.2.0. The release names the commits of the forks of FFmpeg, libplacebo, CB1 and Kodi, and the scripts download them. Patches that need a change for the distribution kernel are in this repository. `cb1/patches/` holds the patches of this repository for the forks. |
 | [jellyfin-mpv-shim](https://github.com/jellyfin/jellyfin-mpv-shim) | Cast target and player for Jellyfin | Python package or Flatpak |
 | [mpv](https://mpv.io) | Video player | Package of the distribution, and a build with CB1 and the patches in `mpv/patches/` |
-| [Kodi](https://kodi.tv) | Optional second player with CB1 | The Kodi version and the patches of libreelec-x86-DV, built by `kodi/build.sh` |
+| [Kodi](https://kodi.tv) | Optional second player with CB1 | The Kodi fork that libreelec-x86-DV names, built by `kodi/build.sh` |
 | [LightGBM](https://github.com/lightgbm-org/LightGBM) | The HDR10 AI of CB1 in Kodi | The version of libreelec-x86-DV, built by `kodi/build.sh` |
 | [libdisplay-info](https://gitlab.freedesktop.org/emersion/libdisplay-info) | The EDID parser of Kodi | The version of libreelec-x86-DV, built by `kodi/build.sh`, because Fedora 45 has an older version |
 | [VacuumTube](https://github.com/shy1132/VacuumTube) | YouTube with the TV interface and HDR | Flatpak from Flathub |

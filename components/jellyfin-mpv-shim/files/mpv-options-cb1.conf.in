@@ -27,6 +27,13 @@ vd-lavc-dovi-fel=yes
 # class GPU has for a 4K frame. The static metadata of the video is enough.
 hdr-compute-peak=no
 
+# A 4K video with 4:2:0 chroma has its color planes at half size. The
+# default scaler of these planes takes about 13 ms of a 16.7 ms frame at
+# 60 Hz on an N100 class GPU, and mpv drops frames. Bilinear scaling of the
+# color planes takes almost no time, and at 4K the difference is
+# small.
+cscale=bilinear
+
 fullscreen=yes
 
 # The formats that go unchanged to the AV receiver (AUDIO_PASSTHROUGH_FORMATS)

@@ -44,18 +44,20 @@ The series contains the shared DRM and HDMI patches and the Intel patches. The p
 
 The build takes the kernel source package of the distribution and adds the patches. So the new kernel has the same configuration and the same patches as the stock kernel of the distribution.
 
-On Fedora, `kernel.spec` applies the file `linux-kernel-test.patch` after the Fedora patches. The file is empty in the Fedora source package. The build puts the series into this file. It also sets `buildid` in `kernel.spec` to the release tag of the project, so the packages install next to the stock kernel. The Fedora patches for Linux 7.3.3 change none of the files that the series changes.
+On Fedora, `kernel.spec` applies the file `linux-kernel-test.patch` after the Fedora patches. The file is empty in the Fedora source package. The build puts the series into this file. It also sets `buildid` in `kernel.spec` to the release tag of the project, so the packages install next to the stock kernel. The Fedora patches for Linux 7.3.6 change none of the files that the series changes.
 
 Two scripts build the packages:
 
 | Script | Use |
 |---|---|
-| `kernel/build-in-container.sh 7.3.3-300.fc45 OUTPUT_DIR` | Builds in a Fedora container with podman. The build machine needs no Fedora of the same release. |
-| `kernel/build-fedora.sh 7.3.3-300.fc45 OUTPUT_DIR` | Builds on a Fedora system of the same release. As root, it also installs the build dependencies. |
+| `kernel/build-in-container.sh 7.3.6-300.fc45 OUTPUT_DIR` | Builds in a Fedora container with podman. The build machine needs no Fedora of the same release. |
+| `kernel/build-fedora.sh 7.3.6-300.fc45 OUTPUT_DIR` | Builds on a Fedora system of the same release. As root, it also installs the build dependencies. |
 | `kernel/newest-fedora-kernel.sh 45 OUTPUT_DIR` | Prints the newest kernel build of a Fedora release. It says whether the series fits its Linux version, and whether `OUTPUT_DIR` has the patched packages of this build. |
 | `kernel/vbt-hdmi-rate.py VBT [OUTPUT] [--level-shift ENTRY]` | Shows the HDMI rate limit and the HDMI level shift in a VBT of the board firmware. With `OUTPUT`, it writes a copy with the platform maximum, and with `--level-shift`, also with another entry of the swing table. [hardware.md](hardware.md) describes when the copy helps and how the kernel loads it. |
 
 dnf downloads the source package and checks its signature. Inside a container, the crypto API of the host kernel can lack `hmac(sha512)`, which `kernel.spec` needs for the FIPS checksum of the kernel image. Then the build uses `kernel/sha512hmac-fallback.py`, which writes the same checksum. The build leaves out the parts that an HTPC does not use, for example the debug kernel, `perf` and the tools. The build files stay in `~/.cache/x86-linux-htpc/`.
+
+The container builds of the kernel and of CB1 keep the build machine usable. `tools/container-limits.sh` gives the container all CPUs except 4, and at most 2/3 of the memory that is free at the start, without swap. The build runs with the lowest CPU and disk priority. If the build needs more memory, the kernel stops the build, and the rest of the machine keeps running.
 
 The upstream patch set follows one kernel version. When the distribution moves to a newer kernel, the patches need a rebase. The skill `kernel-patches` describes this work.
 

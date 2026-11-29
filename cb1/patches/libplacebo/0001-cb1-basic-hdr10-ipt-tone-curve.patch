@@ -1,0 +1,49 @@
+Tone curve of the CB1 Basic HDR10 mode on the IPT intensity.
+
+Fork-commit: f7d8a9b9a0a80c7f21fd1c44849b92e3bcca847f
+
+Why this patch exists:
+
+The Basic HDR10 mode of CB1 (Dolby Vision played as HDR10, for a TV
+without Dolby Vision) renders each frame in one libplacebo pass. Up to
+libplacebo 7.372, this pass applied the tone curve once, to the IPT
+intensity. libplacebo 7.387 applies the curve to the gain of the maximum
+RGB channel, with a PQ round trip, and converts back to IPT. The fork of
+CB1 keeps the old curve only for the Expert mode (cb1_tone_path). The
+Basic mode of CB1 sets film_strength to 0, so the new path does extra
+work for no film response.
+
+On an Intel N100 class GPU, the extra work drops about 65 frames in
+8 seconds of a 4K 60 Hz Dolby Vision profile 5 video. With this patch,
+it drops 7 to 8. libplacebo 7.372 dropped 2 to 3, and the GPU was 99.7 %
+busy there too. The shader of the pass is again the shader of libplacebo
+7.372, and the picture of the Basic mode is the one of CB1 with
+libplacebo 7.372.
+
+The patch changes only the case film_strength == 0. The default of
+libplacebo is 0.3, so mpv and other callers keep the upstream curve.
+
+When to remove it:
+
+cb1/build.sh applies this patch only to the fork commit above. When
+libreelec-x86-DV names another libplacebo commit, the build stops. Then
+build without the patch and play a 4K 60 Hz profile 5 video in the CB1
+HDR10 mode, as the skill upgrade-stack describes. If the drops stay low,
+delete this patch. Else update the patch and the Fork-commit line.
+
+License: the license of libplacebo (LGPL-2.1-or-later).
+--- a/src/shaders/colorspace.c
++++ b/src/shaders/colorspace.c
+@@ -2672,7 +2672,11 @@
+             pl_hdr_rescale(PL_HDR_PQ, PL_HDR_NITS, tone.output_min);
+         const float flare_frac = flare_nits / 10000.0f;
+         const float film_str = PL_CLAMP(params->film_strength, 0.0f, 2.0f);
+-        if (cb1_tone_path) {
++        // x86-linux-htpc: without a film response, use the CB1 curve on the
++        // IPT intensity, as libplacebo 7.372 did. The Basic HDR10 mode of
++        // CB1 sets no film response. The cone path costs an N100 class GPU
++        // about 60 dropped frames in 8 seconds at 4K 60 Hz.
++        if (cb1_tone_path || film_str == 0.0f) {
+             // The authored CB1 curve maps IPT intensity and keeps its chroma hull.
+             // The upstream default maps each cone channel independently.
+             GLSL("float i_orig = ipt.x; \n");

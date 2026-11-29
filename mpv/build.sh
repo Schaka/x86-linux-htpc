@@ -81,7 +81,7 @@ main() {
 		-Dlua=enabled -Djavascript=disabled \
 		-Dlibarchive=disabled -Dlibbluray=disabled -Ddvdnav=disabled -Dcdda=disabled \
 		-Dmanpage-build=disabled -Dhtml-build=disabled -Dpdf-build=disabled >&2
-	ninja -C "${work}/build" install >&2
+	ninja -C "${work}/build" -j"${HTPC_BUILD_JOBS:-$(nproc)}" install >&2
 	info "Done. mpv is ${prefix}/bin/mpv."
 }
 

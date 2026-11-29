@@ -21,6 +21,7 @@ description: Use when you select, rebase, change or build the kernel patch set i
 1. Use the build script of the distribution in `kernel/`, for example `kernel/build-fedora.sh`.
 2. Give the packages the release tag of the project, so they install next to the stock kernel.
 3. Build the matching `kernel-devel` package, so that DKMS modules build for the patched kernel.
+4. `kernel/build-fedora.sh` applies the series to the complete vanilla source tarball before `rpmbuild`. Do not limit the extraction to some folders, because a patch in a folder that the script does not extract stops the build at "File to patch". Each new patch in any folder must work without a change of the script.
 
 ## Test
 

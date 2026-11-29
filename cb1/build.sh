@@ -17,7 +17,7 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cache_root="${XDG_CACHE_HOME:-${HOME}/.cache}/x86-linux-htpc"
-jobs="$(nproc)"
+jobs="${HTPC_BUILD_JOBS:-$(nproc)}"
 
 fail() {
 	printf 'ERROR: %s\n' "$*" >&2
@@ -32,6 +32,12 @@ info() {
 
 upstream_value() {
 	sed -n "s/^$1=//p" "${repo_root}/kernel/upstream.conf"
+}
+
+# Reads one quoted variable of a package.mk file of the upstream tree, for
+# example PKG_VERSION.
+package_value() {
+	sed -n "s/^$2=\"\(.*\)\"\$/\1/p" "${upstream}/$1" | head -n 1
 }
 
 # A git checkout of exactly one commit. git names each commit by the hash of
@@ -58,41 +64,55 @@ download_checked() {
 		fail "Checksum mismatch for ${file}. Delete it and run the script again."
 }
 
-# Reads one value from CB1/config/dependencies.json, for example
-# "ffmpeg.archive_sha256".
-dependency_value() {
+# Reads one value of a JSON file of the upstream tree, for example
+# "CB1.revision".
+json_value() {
 	python3 -I -c 'import json, sys
 value = json.load(open(sys.argv[1]))
 for key in sys.argv[2].split("."):
     value = value[key]
-print(value)' "${upstream}/CB1/config/dependencies.json" "$1"
+print(value)' "${upstream}/$1" "$2"
 }
 
-# Applies each patch of a folder in name order. LibreELEC applies them in
-# the same order.
-apply_patches() {
-	local source_dir="$1" patch_dir="$2" patch_file
+# Applies the local patches of this repository to a fork of the upstream
+# project. Each patch fixes a problem that upstream does not fix yet, and
+# names the fork commit that it was made and tested for in a line
+# "Fork-commit: COMMIT". A new fork commit can fix the problem itself, or
+# can need another fix, so the build stops until a person or an agent
+# tests the patch again. The skill upgrade-stack has the steps.
+apply_fork_patches() {
+	local patch_dir="$1" source_dir="$2" commit="$3" patch_file pinned
 	for patch_file in "${patch_dir}"/*.patch; do
+		[[ -e "${patch_file}" ]] || continue
+		pinned="$(sed -n 's/^Fork-commit: *\([0-9a-f]*\)$/\1/p' "${patch_file}")"
+		[[ -n "${pinned}" ]] || fail "${patch_file} has no line \"Fork-commit: COMMIT\"."
+		[[ "${pinned}" == "${commit}" ]] ||
+			fail "The fork moved from ${pinned} to ${commit}. Test again if ${patch_file} is still necessary. See \"Local patches of the forks\" in the skill upgrade-stack."
+		if patch -d "${source_dir}" -p1 -R --dry-run --force --quiet <"${patch_file}" >/dev/null 2>&1; then
+			fail "Upstream already contains ${patch_file}. Delete the patch."
+		fi
 		patch -d "${source_dir}" -p1 --forward --no-backup-if-mismatch --quiet <"${patch_file}" ||
 			fail "Patch does not apply: ${patch_file}"
-		printf 'Applied %s\n' "$(basename "${patch_file}")" >&2
+		info "Applied the local patch $(basename "${patch_file}")"
 	done
 }
 
 build_ffmpeg() {
-	local version url sha256 archive source
-	version="$(dependency_value ffmpeg.version)"
-	url="$(dependency_value ffmpeg.source_url)"
-	sha256="$(dependency_value ffmpeg.archive_sha256)"
-	archive="${cache_root}/cb1/ffmpeg-${version}.tar.xz"
-	download_checked "${url}" "${sha256}" "${archive}"
+	local ffmpeg_mk=packages/multimedia/ffmpeg/package.mk
+	local repository commit sha256 archive source
+	repository="$(package_value "${ffmpeg_mk}" CB1_FFMPEG_SOURCE_REPOSITORY)"
+	commit="$(package_value "${ffmpeg_mk}" CB1_FFMPEG_SOURCE_COMMIT)"
+	sha256="$(package_value "${ffmpeg_mk}" CB1_FFMPEG_SOURCE_SHA256)"
+	archive="${cache_root}/cb1/ffmpeg-${commit}.tar.gz"
+	download_checked "${repository}/archive/${commit}.tar.gz" "${sha256}" "${archive}"
 
-	source="${work}/ffmpeg-${version}"
-	tar -xf "${archive}" -C "${work}"
-	# The FFmpeg patches of CB1 and of the Generic x86 project of LibreELEC.
-	apply_patches "${source}" "${upstream}/projects/Generic/patches/ffmpeg"
+	# The fork holds FFmpeg with the CB1 patches and the Generic patches of
+	# LibreELEC, so no patch follows.
+	source="${work}/ffmpeg"
+	mkdir "${source}"
+	tar -xf "${archive}" -C "${source}" --strip-components=1
 
-	info "Building FFmpeg ${version}"
+	info "Building FFmpeg from ${repository} at ${commit}"
 	# The configure options follow packages/multimedia/ffmpeg/package.mk of
 	# LibreELEC. The encoders and the programs stay off, because players
 	# need only the decoders, the demuxers and the filters. GnuTLS gives the
@@ -118,19 +138,20 @@ build_ffmpeg() {
 }
 
 build_libplacebo() {
-	local revision source
-	revision="$(dependency_value libplacebo.upstream_revision)"
-	source="${cache_root}/cb1/libplacebo-${revision}"
-	checkout_commit https://github.com/haasn/libplacebo "${revision}" "${source}"
+	local placebo_mk=packages/addons/addon-depends/multimedia-tools-depends/libplacebo/package.mk
+	local repository commit source
+	repository="$(package_value "${placebo_mk}" CB1_PLACEBO_SOURCE_REPOSITORY)"
+	commit="$(package_value "${placebo_mk}" CB1_PLACEBO_SOURCE_COMMIT)"
+	source="${cache_root}/cb1/libplacebo-${commit}"
+	checkout_commit "${repository}" "${commit}" "${source}"
 	# libplacebo takes glad, Jinja and fast_float from its git submodules.
 	git -C "${source}" submodule update --quiet --init --depth 1
 
 	rm -rf "${work}/libplacebo"
 	cp -a "${source}" "${work}/libplacebo"
-	apply_patches "${work}/libplacebo" \
-		"${upstream}/packages/addons/addon-depends/multimedia-tools-depends/libplacebo/patches"
+	apply_fork_patches "${repo_root}/cb1/patches/libplacebo" "${work}/libplacebo" "${commit}"
 
-	info "Building libplacebo ${revision}"
+	info "Building libplacebo from ${repository} at ${commit}"
 	# The options follow the libplacebo package.mk of LibreELEC. CB1 needs
 	# OpenGL and the Dolby Vision code, and it does not use Vulkan.
 	meson setup "${work}/libplacebo-build" "${work}/libplacebo" \
@@ -143,18 +164,21 @@ build_libplacebo() {
 		-Dd3d11=disabled -Dglslang=disabled -Dshaderc=disabled \
 		-Dlcms=disabled -Ddovi=enabled -Dlibdovi=disabled \
 		-Ddemos=false -Dtests=false >&2
-	ninja -C "${work}/libplacebo-build" install >&2
+	ninja -C "${work}/libplacebo-build" -j"${jobs}" install >&2
 }
 
 build_cb1() {
-	local source="${upstream}/CB1"
+	local repository revision source cb1_version
+	repository="$(package_value packages/multimedia/cb1-engine/package.mk PKG_SITE)"
+	revision="$(json_value config/cb1-versions.json CB1.revision)"
+	cb1_version="$(json_value config/cb1-versions.json CB1.version)"
+	source="${cache_root}/cb1/CB1-${revision}"
+	checkout_commit "${repository}" "${revision}" "${source}"
+
 	info "Checking the CB1 sources"
 	(cd "${source}" && python3 -I tools/verify.py) >&2
 
 	info "Building CB1"
-	local cb1_version
-	cb1_version="$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["CB1"]["version"])' \
-		"${upstream}/config/cb1-versions.json")"
 	cmake -S "${source}" -B "${work}/cb1-build" \
 		-DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="${prefix}" >&2
 	cmake --build "${work}/cb1-build" -j"${jobs}" >&2

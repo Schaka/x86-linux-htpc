@@ -1,0 +1,29 @@
+HDR target of libplacebo with the DRM output.
+
+The DRM output sets the HDR metadata and the color space of the HDMI
+connector from the color space hint of mpv. But vo_gpu_next takes the
+render target from the OpenGL swapchain, and an OpenGL swapchain reports
+SDR. libplacebo then tone maps an HDR10 video to SDR and writes it with
+the SDR curve, while the display gets a PQ signal. This patch makes the
+render target the color space of the hint, so an HDR10 video goes to the
+display without tone mapping.
+
+Newer mpv versions report the hint through the swapchain of the DRM
+output, and do not need this patch.
+
+License: the license of mpv.
+--- a/video/out/vo_gpu_next.c
++++ b/video/out/vo_gpu_next.c
+@@ -1276,6 +1276,12 @@
+     // Calculate target
+     struct pl_frame target;
+     pl_frame_from_swapchain(&target, &swframe);
++    // The DRM output sends the hint to the display. The OpenGL swapchain
++    // knows no color space and reports SDR, so libplacebo must render in
++    // the color space of the hint. Else an HDR10 video gets an SDR picture
++    // in a PQ signal.
++    if (pass_colorspace)
++        target.color = hint;
+     bool strict_sw_params = target_hint && !pass_colorspace && p->next_opts->target_hint_strict;
+     apply_target_options(p, &target, hint.hdr.min_luma, strict_sw_params);
+     if (target.color.transfer == PL_COLOR_TRC_SRGB && frame->current &&

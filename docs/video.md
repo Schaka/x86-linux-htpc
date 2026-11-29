@@ -46,8 +46,10 @@ At 4K, the GPU of an Intel N100 class machine has little time to spare in `gpu-n
 | 4K HDR10 at 23.976 Hz with `hdr-compute-peak=no` | No dropped frames |
 | 4K at 60 Hz, SDR or HDR10, `gpu-next` | mpv drops about half of the frames, also with `profile=fast` |
 | 4K at 60 Hz, SDR or HDR10, `vo=dmabuf-wayland` | No dropped frames. mpv gives the decoded frames to KWin without its own render pass. |
+| 4K at 60 Hz, SDR or HDR10, CB1 mpv on its own VT, default `cscale` | mpv drops about 15 frames each second. The scaling of the color planes takes about 13 ms of the 16.7 ms frame. |
+| 4K at 60 Hz, SDR or HDR10, CB1 mpv on its own VT, `cscale=bilinear` | No dropped frames. One frame takes 8 to 12 ms. |
 
-The project sets `hdr-compute-peak=no` for `jellyfin-mpv-shim`. For 4K videos at 50 and 60 Hz on an N100 class GPU, use the CB1 mpv. The mpv of the distribution drops about half of the frames there.
+The project sets `hdr-compute-peak=no` for `jellyfin-mpv-shim`, and `cscale=bilinear` for the CB1 mpv. For 4K videos at 50 and 60 Hz on an N100 class GPU, use the CB1 mpv. The mpv of the distribution drops about half of the frames there.
 
 ## Frame rate
 

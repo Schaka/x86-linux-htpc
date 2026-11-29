@@ -19,6 +19,8 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=../tools/container-limits.sh
+source "${repo_root}/tools/container-limits.sh"
 prefix=/opt/x86-linux-htpc/cb1
 kodi_prefix=/opt/x86-linux-htpc/kodi
 
@@ -64,7 +66,8 @@ main() {
 	mkdir -p "${cache}/container-home" "${output_dir}"
 	output_dir="$(cd "${output_dir}" && pwd)"
 
-	podman run --rm \
+	# The lowest CPU and disk priority, so the build machine stays usable.
+	nice -n 19 ionice -c 3 podman run --rm "${container_limits[@]}" \
 		--volume "${repo_root}:/repo:ro,z" \
 		--volume "${cache}/container-home:/root:z" \
 		--volume "${output_dir}:/output:z" \

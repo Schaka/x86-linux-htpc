@@ -10,7 +10,7 @@ This page lists the features of version 1.0.0-beta7. [hardware.md](hardware.md) 
 | Casts from Jellyfin clients to `jellyfin-mpv-shim`, and its library browser | Works | |
 | Dolby Vision profile 5, 8.1 and 7 FEL with the CB1 mpv | Works | 4K up to 60 Hz. Needs the patched kernel. |
 | Dolby Vision profile 7 MEL without an enhancement layer stream, with the CB1 mpv | Not verified | Plays with the RPU of each picture |
-| HDR10 and SDR with the CB1 mpv | Works | |
+| HDR10 and SDR with the CB1 mpv | Works | 4K up to 60 Hz. HDR10 goes to the TV as PQ, without tone mapping. |
 | HDR10+ | Not verified | Needs a TV with HDR10+ |
 | Refresh rate for each video | Works | In the CB1 mpv, the mpv of the distribution, Kodi and VacuumTube |
 | Audio passthrough of Dolby Digital, Dolby Digital Plus, Dolby TrueHD, Dolby Atmos, DTS and DTS-HD, and PCM 7.1 | Works | With `snd-hda-intel`. SOF with IPC3 passes no compressed audio. |
@@ -36,3 +36,5 @@ This page lists the features of version 1.0.0-beta7. [hardware.md](hardware.md) 
 2. Plasma keeps one output mode for all windows. The Android apps of Waydroid get only SDR video.
 3. The firmware of some boards limits the HDMI port to 297 MHz, so 4K at 50 and 60 Hz runs only as YCbCr 4:2:0. [hardware.md](hardware.md) shows the fix with a copy of the VBT.
 4. The builds of CB1, Kodi and the kernel exist only for Fedora.
+5. In the HDR10 mode of CB1, which plays Dolby Vision as HDR10 for a TV without Dolby Vision, the CB1 mpv drops about 1 frame each second at 4K 60 Hz on an N100 class GPU. The GPU is fully busy in this mode. At 24 Hz it drops no frames. The Dolby Vision mode drops at most 1 frame in 15 seconds at 4K 60 Hz.
+6. The CB1 mpv selects the Dolby Vision mode from the Dolby Vision record of the container. A file without this record plays as HDR10, also if its video stream has Dolby Vision metadata.
