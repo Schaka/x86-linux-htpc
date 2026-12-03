@@ -76,8 +76,9 @@ print(value)' "${upstream}/$1" "$2"
 }
 
 # The CB1 engine at the pinned revision, with the patches that libreelec-x86-DV
-# applies to it. The patches make the engine build against desktop OpenGL as
-# well. The build for OpenGL ES stays the same.
+# applies to it, so that Kodi links the same engine as the release. The patch
+# folder of a revision can hold source receipts or desktop OpenGL support.
+# This Kodi uses OpenGL ES, which these patches do not change.
 prepare_cb1_engine() {
 	local destination="$1" repository revision source patch_file
 	repository="$(sed -n 's/^PKG_SITE="\(.*\)"$/\1/p' "${upstream}/packages/multimedia/cb1-engine/package.mk")"
