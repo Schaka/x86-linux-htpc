@@ -1,0 +1,24 @@
+A quit request ends Kodi.
+
+Fork-commit: f8afcf4368679de919bad866043ef7025570dae0
+
+Why this patch exists:
+
+The fork holds the LibreELEC patch "handle SIGTERM". With it, a quit
+request only saves the exit code, and Kodi stops when a SIGTERM follows.
+No program sends this signal after a quit request. So the entry Exit, the Home
+key of a remote and Application.Quit of JSON-RPC leave Kodi running. This
+patch stops Kodi at the quit request, as Kodi upstream does.
+
+SPDX-License-Identifier: GPL-2.0-or-later
+
+--- a/xbmc/application/ApplicationMessageHandling.cpp
++++ b/xbmc/application/ApplicationMessageHandling.cpp
+@@ -131,6 +131,7 @@
+ 
+     case TMSG_QUIT:
+       m_app.SetExitCode(EXITCODE_QUIT);
++      m_app.Stop(EXITCODE_QUIT);
+       break;
+ 
+     case TMSG_SHUTDOWN:

@@ -80,7 +80,7 @@ Skip this part if the commit does not move.
 
 ## Local patches of the forks
 
-`cb1/patches/NAME/` holds the patches of this repository for the fork NAME, for example `cb1/patches/libplacebo/`. Each patch fixes a problem that upstream does not fix yet. Its header says why it exists, how to test the problem, and when to remove it. Its line `Fork-commit: COMMIT` names the fork commit that the patch was tested with. `cb1/build.sh` applies a patch only to this commit, so the build stops at each new fork commit until the patch is tested again.
+`cb1/patches/NAME/` holds the patches of this repository for the fork NAME, for example `cb1/patches/libplacebo/`. Each patch fixes a problem that upstream does not fix yet. Its header says why it exists, how to test the problem, and when to remove it. Its line `Fork-commit: COMMIT` names the fork commit that the patch was tested with. `cb1/build.sh` applies a patch only to this commit, so the build stops at each new fork commit until the patch is tested again. `kodi/patches/` holds the patches for the Kodi fork, and `kodi/build.sh` applies them in the same way. For `0001-quit-stops-kodi.patch`, the test is: quit Kodi with `Application.Quit` of JSON-RPC, and see that its process ends.
 
 If the build stops with "The fork moved from OLD to NEW":
 

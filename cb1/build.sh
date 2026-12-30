@@ -115,7 +115,8 @@ build_ffmpeg() {
 	info "Building FFmpeg from ${repository} at ${commit}"
 	# The configure options follow packages/multimedia/ffmpeg/package.mk of
 	# LibreELEC. The encoders and the programs stay off, because players
-	# need only the decoders, the demuxers and the filters. GnuTLS gives the
+	# need only the decoders, the demuxers and the filters. The encoder ffv1
+	# and the muxer matroska are for the screen capture of Kodi. GnuTLS gives the
 	# protocol https, for media addresses from DLNA apps and Home Assistant.
 	(
 		cd "${source}"
@@ -125,8 +126,8 @@ build_ffmpeg() {
 			--disable-static --enable-shared \
 			--enable-gpl --enable-version3 \
 			--disable-doc --disable-programs \
-			--disable-encoders --enable-encoder=ac3,eac3,aac,mjpeg,png \
-			--disable-muxers --enable-muxer=spdif,adts,mpegts \
+			--disable-encoders --enable-encoder=ac3,eac3,aac,mjpeg,png,ffv1 \
+			--disable-muxers --enable-muxer=spdif,adts,mpegts,matroska \
 			--disable-devices \
 			--enable-vaapi --enable-libdrm --enable-libdav1d --enable-gnutls \
 			--disable-vdpau \

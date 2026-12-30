@@ -1,0 +1,204 @@
+Subject: [PATCH] drm/i915: guard native HDMI SDR encoding and depth
+
+Upstream: libreelec-x86-DV 2dc6392565d72a9ad6adea1c729f0e9c80e70256
+  projects/Generic/patches/linux/linux-9991-intel-sdr-hdmi-format.patch
+Rebased on Linux 7.3: the context of the format search differs from 7.4, as in linux-9990.
+The AMD file sections are left out.
+Fits: Linux 7.3
+SPDX-License-Identifier: GPL-2.0-only
+
+---
+diff --git a/drivers/gpu/drm/i915/display/intel_atomic.c b/drivers/gpu/drm/i915/display/intel_atomic.c
+index de2dfd6be..e93cb974d 100644
+--- a/drivers/gpu/drm/i915/display/intel_atomic.c
++++ b/drivers/gpu/drm/i915/display/intel_atomic.c
+@@ -79,6 +79,10 @@ int intel_digital_connector_atomic_get_property(struct drm_connector *connector,
+ 		*val = intel_conn_state->dv_hdr10_deep_color;
+ 		return 0;
+ 	}
++	if (property == to_intel_connector(connector)->sdr_hdmi_format_property) {
++		*val = intel_conn_state->sdr_hdmi_format;
++		return 0;
++	}
+ 
+ 	if (property == display->properties.force_audio)
+ 		*val = intel_conn_state->force_audio;
+@@ -136,6 +140,12 @@ int intel_digital_connector_atomic_set_property(struct drm_connector *connector,
+ 		intel_conn_state->dv_hdr10_deep_color = val;
+ 		return 0;
+ 	}
++	if (property == to_intel_connector(connector)->sdr_hdmi_format_property) {
++		if (val > INTEL_SDR_HDMI_RGB10)
++			return -EINVAL;
++		intel_conn_state->sdr_hdmi_format = val;
++		return 0;
++	}
+ 
+ 	if (property == display->properties.force_audio) {
+ 		intel_conn_state->force_audio = val;
+@@ -178,6 +188,7 @@ int intel_digital_connector_atomic_check(struct drm_connector *conn,
+ 		new_conn_state->dv_lab_standard = false;
+ 		new_conn_state->lldv_format = 0;
+ 		new_conn_state->dv_hdr10_deep_color = false;
++		new_conn_state->sdr_hdmi_format = 0;
+ 		return 0;
+ 	}
+ 	if (new_conn_state->dv_lab_standard && new_conn_state->dv_hdr10_deep_color)
+@@ -193,6 +204,7 @@ int intel_digital_connector_atomic_check(struct drm_connector *conn,
+ 	    new_conn_state->lldv_format != old_conn_state->lldv_format ||
+ 	    !!new_state->hdr10plus_metadata != !!old_state->hdr10plus_metadata ||
+ 	    new_conn_state->dv_hdr10_deep_color != old_conn_state->dv_hdr10_deep_color ||
++	    new_conn_state->sdr_hdmi_format != old_conn_state->sdr_hdmi_format ||
+ 	    new_conn_state->force_audio != old_conn_state->force_audio ||
+ 	    new_conn_state->broadcast_rgb != old_conn_state->broadcast_rgb ||
+ 	    new_conn_state->base.colorspace != old_conn_state->base.colorspace ||
+diff --git a/drivers/gpu/drm/i915/display/intel_display_types.h b/drivers/gpu/drm/i915/display/intel_display_types.h
+index 38a9bfa36..3a54d0897 100644
+--- a/drivers/gpu/drm/i915/display/intel_display_types.h
++++ b/drivers/gpu/drm/i915/display/intel_display_types.h
+@@ -528,6 +528,7 @@ struct intel_connector {
+ 	struct drm_property *dv_lab_property;
+ 	struct drm_property *lldv_format_property;
+ 	struct drm_property *dv_hdr10_property;
++	struct drm_property *sdr_hdmi_format_property;
+ 	/* Diagnostics only: no influence on DV admission or recovery. */
+ 	struct ratelimit_state dv_log_limit;
+ 	/*
+@@ -624,12 +625,23 @@ struct intel_connector {
+ 	struct intel_hdcp hdcp;
+ };
+ 
++enum intel_sdr_hdmi_format {
++	INTEL_SDR_HDMI_DEFAULT,
++	INTEL_SDR_HDMI_YCBCR444,
++	INTEL_SDR_HDMI_YCBCR444_8,
++	INTEL_SDR_HDMI_YCBCR444_10,
++	INTEL_SDR_HDMI_RGB,
++	INTEL_SDR_HDMI_RGB8,
++	INTEL_SDR_HDMI_RGB10,
++};
++
+ struct intel_digital_connector_state {
+ 	struct drm_connector_state base;
+ 	/* Scalar copy/reset lifecycle, no property-blob reference to leak. */
+ 	bool dv_lab_standard;
+ 	u8 lldv_format;
+ 	u8 dv_hdr10_deep_color;
++	u8 sdr_hdmi_format;
+ 
+ 	enum hdmi_force_audio force_audio;
+ 	int broadcast_rgb;
+diff --git a/drivers/gpu/drm/i915/display/intel_hdmi.c b/drivers/gpu/drm/i915/display/intel_hdmi.c
+index 3c79da3a8..884bd4b2d 100644
+--- a/drivers/gpu/drm/i915/display/intel_hdmi.c
++++ b/drivers/gpu/drm/i915/display/intel_hdmi.c
+@@ -2165,6 +2165,8 @@ static bool intel_hdmi_sink_bpc_possible(struct drm_connector *_connector,
+ 
+ 		if (sink_format == INTEL_OUTPUT_FORMAT_YCBCR420)
+ 			return hdmi->y420_dc_modes & DRM_EDID_YCBCR420_DC_36;
++		else if (sink_format == INTEL_OUTPUT_FORMAT_YCBCR444)
++			return info->edid_hdmi_ycbcr444_dc_modes & DRM_EDID_HDMI_DC_36;
+ 		else
+ 			return info->edid_hdmi_rgb444_dc_modes & DRM_EDID_HDMI_DC_36;
+ 	case 10:
+@@ -2173,6 +2175,8 @@ static bool intel_hdmi_sink_bpc_possible(struct drm_connector *_connector,
+ 
+ 		if (sink_format == INTEL_OUTPUT_FORMAT_YCBCR420)
+ 			return hdmi->y420_dc_modes & DRM_EDID_YCBCR420_DC_30;
++		else if (sink_format == INTEL_OUTPUT_FORMAT_YCBCR444)
++			return info->edid_hdmi_ycbcr444_dc_modes & DRM_EDID_HDMI_DC_30;
+ 		else
+ 			return info->edid_hdmi_rgb444_dc_modes & DRM_EDID_HDMI_DC_30;
+ 	case 8:
+@@ -2236,6 +2240,11 @@ intel_hdmi_sink_format_valid(struct intel_connector *connector,
+ 			return MODE_NO_420;
+ 
+ 		return MODE_OK;
++	case INTEL_OUTPUT_FORMAT_YCBCR444:
++		if (!has_hdmi_sink || drm_mode_is_420_only(info, mode) ||
++		    !(info->color_formats & BIT(DRM_OUTPUT_COLOR_FORMAT_YCBCR444)))
++			return MODE_BAD;
++		return MODE_OK;
+ 	case INTEL_OUTPUT_FORMAT_RGB:
+ 		return MODE_OK;
+ 	default:
+@@ -2662,6 +2671,51 @@ static int intel_hdmi_compute_packed_hdr10(struct intel_encoder *encoder,
+ 	return 0;
+ }
+ 
++static int intel_hdmi_compute_sdr_format(struct intel_encoder *encoder,
++					struct intel_crtc_state *pipe_config,
++					const struct drm_connector_state *conn_state)
++{
++	const struct intel_digital_connector_state *intel_conn_state =
++		to_intel_digital_connector_state(conn_state);
++	struct intel_connector *connector = to_intel_connector(conn_state->connector);
++	const struct drm_display_info *info = &connector->base.display_info;
++	const u8 format = intel_conn_state->sdr_hdmi_format;
++	const bool ycbcr = format < INTEL_SDR_HDMI_RGB;
++	const u8 bpc = format == INTEL_SDR_HDMI_YCBCR444_8 || format == INTEL_SDR_HDMI_RGB8 ? 8 :
++		       format == INTEL_SDR_HDMI_YCBCR444_10 || format == INTEL_SDR_HDMI_RGB10 ? 10 : 0;
++	int ret;
++
++	if (DISPLAY_VER(to_intel_display(encoder)) < 11 ||
++	    !pipe_config->has_hdmi_sink || !info->has_hdmi_infoframe ||
++	    drm_mode_is_420_only(info, &pipe_config->hw.adjusted_mode) ||
++	    !intel_dv_lab_native_hdmi(enc_to_dig_port(encoder)->lspcon.active,
++		enc_to_intel_hdmi(encoder)->dp_dual_mode.type != DRM_DP_DUAL_MODE_NONE,
++		intel_bios_encoder_supports_dp_dual_mode(encoder->devdata)) ||
++	    intel_hdmi_is_cloned(pipe_config) || intel_conn_state->dv_lab_standard ||
++	    intel_conn_state->lldv_format || intel_conn_state->dv_hdr10_deep_color ||
++	    conn_state->hdr_output_metadata || conn_state->hdr10plus_metadata)
++		return -EINVAL;
++
++	if (ycbcr) {
++		if (conn_state->colorspace != DRM_MODE_COLORIMETRY_BT709_YCC &&
++		    conn_state->colorspace != DRM_MODE_COLORIMETRY_BT2020_YCC)
++			return -EINVAL;
++	} else if (conn_state->colorspace != DRM_MODE_COLORIMETRY_DEFAULT &&
++		   conn_state->colorspace != DRM_MODE_COLORIMETRY_BT2020_RGB) {
++		return -EINVAL;
++	}
++
++	/* Bound exact-depth requests before timing negotiation and reject a fallback. */
++	if (bpc)
++		pipe_config->pipe_bpp = min_t(int, pipe_config->pipe_bpp, bpc * 3);
++	ret = intel_hdmi_compute_output_format(encoder, pipe_config, connector, true,
++					      ycbcr ? INTEL_OUTPUT_FORMAT_YCBCR444 :
++						      INTEL_OUTPUT_FORMAT_RGB);
++	if (ret)
++		return ret;
++	return bpc && pipe_config->pipe_bpp != bpc * 3 ? -EINVAL : 0;
++}
++
+ int intel_hdmi_compute_config(struct intel_encoder *encoder,
+ 			      struct intel_crtc_state *pipe_config,
+ 			      struct drm_connector_state *conn_state)
+@@ -2696,7 +2750,11 @@ int intel_hdmi_compute_config(struct intel_encoder *encoder,
+ 		intel_hdmi_has_audio(encoder, pipe_config, conn_state) &&
+ 		intel_audio_compute_config(encoder, pipe_config, conn_state);
+ 
+-	if (packed_hdr10) {
++	if (to_intel_digital_connector_state(conn_state)->sdr_hdmi_format) {
++		ret = intel_hdmi_compute_sdr_format(encoder, pipe_config, conn_state);
++		if (ret)
++			return ret;
++	} else if (packed_hdr10) {
+ 		ret = intel_hdmi_compute_packed_hdr10(encoder, pipe_config, conn_state);
+ 		if (ret)
+ 			return ret;
+@@ -3165,6 +3223,14 @@ intel_hdmi_add_properties(struct intel_hdmi *intel_hdmi, struct drm_connector *_
+ 		intel_attach_hdr10_deep_color_property(_connector);
+ 	}
+ 
++	if (DISPLAY_VER(display) >= 11) {
++		connector->sdr_hdmi_format_property = drm_property_create_range(display->drm,
++			DRM_MODE_PROP_ATOMIC, "CB1_SDR_HDMI_FORMAT",
++			INTEL_SDR_HDMI_DEFAULT, INTEL_SDR_HDMI_RGB10);
++		if (connector->sdr_hdmi_format_property)
++			drm_object_attach_property(&_connector->base, connector->sdr_hdmi_format_property, 0);
++	}
++
+ 	intel_attach_force_audio_property(&connector->base);
+ 	intel_attach_broadcast_rgb_property(&connector->base);
+ 	intel_attach_aspect_ratio_property(&connector->base);

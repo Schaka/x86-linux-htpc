@@ -87,6 +87,7 @@ When TV-led Dolby Vision starts, Kodi saves the current values and sets these pr
 | Connector | `DVBRIDGE_DV_STANDARD_LAB` | 1 |
 | Connector | `DVBRIDGE_HDR10_DEEP_COLOR` | 0 |
 | Connector | `CB1_LLDV_FORMAT` | Off |
+| Connector | `CB1_SDR_HDMI_FORMAT` | 0 |
 | Connector | `HDR_OUTPUT_METADATA` | 0 (no blob) |
 | Connector | `max bpc` | 8 |
 | Connector | `Broadcast RGB` | Full |
@@ -97,7 +98,7 @@ When TV-led Dolby Vision starts, Kodi saves the current values and sets these pr
 | Plane | `alpha` | 65535 (opaque) |
 | Plane | `pixel blend mode` | None |
 
-The kernel keeps `DVBRIDGE_DV_STANDARD_LAB`, `DVBRIDGE_HDR10_DEEP_COLOR` and `CB1_LLDV_FORMAT` after the player ends. If a player ends without its restore, for example in a crash, the connector stays in the Dolby Vision mode. A compositor such as KWin does not change properties that it does not know. So Kodi turns these properties off in its first SDR modeset. If the CB1 mpv starts without `--drm-dvbridge`, it turns them off. At the end of a CB1 mode, it sets them to 0. Such a player also leaves `max bpc` at 8, and KWin keeps that value, so HDR10 gets an 8-bit link. So the CB1 mpv without `--drm-dvbridge` sets `max bpc` to the top of its range when it starts. At the end of a CB1 mode, it does the same.
+The kernel keeps `DVBRIDGE_DV_STANDARD_LAB`, `DVBRIDGE_HDR10_DEEP_COLOR`, `CB1_LLDV_FORMAT` and `CB1_SDR_HDMI_FORMAT` after the player ends. If a player ends without its restore, for example in a crash, the connector stays in the Dolby Vision mode. A compositor such as KWin does not change properties that it does not know. So Kodi turns these properties off in its first SDR modeset. If the CB1 mpv starts without `--drm-dvbridge`, it turns them off. At the end of a CB1 mode, it sets them to 0. Such a player also leaves `max bpc` at 8, and KWin keeps that value, so HDR10 gets an 8-bit link. So the CB1 mpv without `--drm-dvbridge` sets `max bpc` to the top of its range when it starts. At the end of a CB1 mode, it does the same.
 
 If another plane is active on the same CRTC, Kodi does not start Dolby Vision. [kernel.md](kernel.md) describes the properties of the patched kernel.
 
@@ -117,11 +118,12 @@ The HDR10 mode uses the table above with these changes:
 
 ## Local patches of the forks
 
-`cb1/build.sh` builds FFmpeg and libplacebo from the forks that libreelec-x86-DV names. `cb1/patches/NAME/` holds the patches of this repository for the fork NAME. Each patch fixes a problem that upstream does not fix yet. Its header says why, and its line `Fork-commit:` names the fork commit that it was tested with. The build applies a patch only to this commit. At a new fork commit, the build stops until the patch is tested again, and it also stops if the fork already contains the patch. The skill `upgrade-stack` has the steps.
+`cb1/build.sh` builds FFmpeg and libplacebo from the forks that libreelec-x86-DV names. `cb1/patches/NAME/` holds the patches of this repository for the fork NAME. Each patch fixes a problem that upstream does not fix yet. Its header says why, and its line `Fork-commit:` names the fork commit that it was tested with. The build applies a patch only to this commit. At a new fork commit, the build stops until the patch is tested again, and it also stops if the fork already contains the patch. `kodi/patches/` holds the patches for the Kodi fork, with the same rules. The skill `upgrade-stack` has the steps.
 
 | Patch | Content |
 |---|---|
-| `libplacebo/0001-cb1-basic-hdr10-ipt-tone-curve.patch` | The Basic HDR10 mode of CB1 applies the tone curve to the IPT intensity, as with libplacebo 7.372. libplacebo 7.387 applies it to the gain of the maximum RGB channel, with a PQ round trip. On an N100 class GPU at 4K 60 Hz, the new path drops about 65 frames in 8 seconds, and the patched path 7 to 8. The patch changes only calls with `film_strength` 0. The Basic mode of CB1 is such a call, and the default of libplacebo is 0.3. |
+| `libplacebo/0001-cb1-basic-hdr10-ipt-tone-curve.patch` | The Basic HDR10 mode of CB1 applies the tone curve to the IPT intensity, as with libplacebo 7.372. libplacebo 7.387 applies it to the gain of the maximum RGB channel, with a PQ round trip. On an N100 class GPU at 4K 60 Hz, the new path drops about 70 frames in 8 seconds, and the patched path about 12. The patch changes only calls with `film_strength` 0. The Basic mode of CB1 is such a call, and the default of libplacebo is 0.3. |
+| `kodi/patches/0001-quit-stops-kodi.patch` | A quit request stops Kodi. With the LibreELEC patch "handle SIGTERM" of the fork alone, it only saves the exit code, and Kodi stops at a `SIGTERM` that follows. |
 
 ## The places in mpv
 

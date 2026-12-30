@@ -111,6 +111,40 @@ build_libdisplay_info() {
 	ninja -C "${work}/libdisplay-info-build" -j"${jobs}" install >&2
 }
 
+# Applies the local patches of this repository to a fork of the upstream
+# project. Each patch fixes a problem that upstream does not fix yet, and
+# names the fork commit that it was made and tested for in a line
+# "Fork-commit: COMMIT". A new fork commit can fix the problem itself, or
+# can need another fix, so the build stops until a person or an agent
+# tests the patch again. The skill upgrade-stack has the steps.
+apply_fork_patches() {
+	local patch_dir="$1" source_dir="$2" commit="$3" patch_file pinned
+	for patch_file in "${patch_dir}"/*.patch; do
+		[[ -e "${patch_file}" ]] || continue
+		pinned="$(sed -n 's/^Fork-commit: *\([0-9a-f]*\)$/\1/p' "${patch_file}")"
+		[[ -n "${pinned}" ]] || fail "${patch_file} has no line \"Fork-commit: COMMIT\"."
+		[[ "${pinned}" == "${commit}" ]] ||
+			fail "The fork moved from ${pinned} to ${commit}. Test again if ${patch_file} is still necessary. See \"Local patches of the forks\" in the skill upgrade-stack."
+		if patch -d "${source_dir}" -p1 -R --dry-run --force --quiet <"${patch_file}" >/dev/null 2>&1; then
+			fail "Upstream already contains ${patch_file}. Delete the patch."
+		fi
+		patch -d "${source_dir}" -p1 --forward --no-backup-if-mismatch --quiet <"${patch_file}" ||
+			fail "Patch does not apply: ${patch_file}"
+		info "Applied the local patch $(basename "${patch_file}")"
+	done
+}
+
+# The Kodi fork loads the windows, fonts, texts and upscaler shaders of CB1
+# from these folders. They are not in the source of the fork, because
+# LibreELEC puts them into its image. The add-ons and the key map of that
+# folder belong to the LibreELEC system and stay out.
+install_cb1_data() {
+	local data="${upstream}/projects/Generic/filesystem/usr/share/kodi"
+	cp -a "${data}/media/." "${prefix}/share/kodi/media/"
+	cp -a "${data}/system/cb1" "${prefix}/share/kodi/system/"
+	cp -a "${data}/system/shaders/cb1" "${prefix}/share/kodi/system/shaders/"
+}
+
 # The HDR10 AI of CB1 estimates the Dolby Vision brightness metadata of an
 # HDR10 video with a LightGBM model. The CB1 patches of Kodi use its fields
 # also when the option is off, so the build needs it. LibreELEC builds the
@@ -185,7 +219,7 @@ main() {
 	checkout_commit "$(upstream_value UPSTREAM_REPO)" "${commit}" "${upstream}"
 
 	# The fork of Kodi holds the CB1 patches and the Generic patches of
-	# LibreELEC, so no patch follows.
+	# LibreELEC. kodi/patches holds the local fixes for this system.
 	local repository version sha256 archive
 	repository="$(package_value CB1_KODI_SOURCE_REPOSITORY)"
 	version="$(package_value CB1_KODI_SOURCE_COMMIT)"
@@ -199,6 +233,7 @@ main() {
 	local source="${work}/kodi"
 	mkdir "${source}"
 	tar -xzf "${archive}" -C "${source}" --strip-components=1
+	apply_fork_patches "${repo_root}/kodi/patches" "${source}" "${version}"
 	local cb1_source="${work}/cb1"
 	prepare_cb1_engine "${cb1_source}"
 
@@ -245,6 +280,7 @@ main() {
 		-DGIT_VERSION="${version}" >&2
 	cmake --build "${work}/build" -j"${jobs}" >&2
 	cmake --install "${work}/build" >&2
+	install_cb1_data
 	install -d "${model_dir}"
 	cp "${model}"/data/* "${model}/LICENSE.md" "${model_dir}/"
 	printf '%s\n' "${commit}" >"${prefix}/libreelec-x86-DV-commit"

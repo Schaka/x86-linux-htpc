@@ -2,24 +2,26 @@
 #
 # It fits Linux 7.3. kernel/apply-series.sh applies the lines in order.
 # The upstream project follows Linux 7.4. Its files apply to Linux 7.3,
-# except linux-9900-07, which has a local copy.
+# except linux-9900-07, linux-9990, linux-9991 and 7.4/0010, which have
+# local copies.
 #
 #   upstream PATH SHA256  a file of libreelec-x86-DV at UPSTREAM_COMMIT in
 #                         kernel/upstream.conf, with its checksum
 #   local FILE            a file in kernel/patches/
 #
+# kernel/apply-series.sh leaves out the changes to the AMD display driver in
+# each file, because the project targets Intel GPUs. Some patches change the
+# Intel and the AMD driver together.
+#
 # Order: the upstream project applies its patches in file name order, with
-# the patches of packages/linux/patches/default/ first. The series keeps
-# that order, because later patches build on earlier ones.
+# the patches of packages/linux/patches/default/ first and the patches for
+# its kernel version (the folder 7.4/) last. The series keeps that order,
+# because later patches build on earlier ones.
 #
 # Left out:
-#   0102-wifi-mt76-*, 0103-wifi-mt76-*, 0104-wifi-mt76-*, 0062-imon-*,
-#     9901-pm-*: no relation to video
-#   linux-9920, 9921, 9925, 9930, 9946, 9947, 9970, 9971, 9972, 9975, 9977,
-#     9978, 9980, 9981, 9982, 9984, 9985: AMD display. The project targets
-#     Intel GPUs.
-#   linux-9973, 9974, 9976: player-led Dolby Vision (LLDV) for more Intel
-#     chips and formats. The CB1 mpv has no player-led output.
+#   0104-wifi-mt76-*, 0062-imon-*, 9901-pm-*: no relation to video
+#   patches that change only the AMD display driver, and
+#     linux-9995-nvidia-*: the project targets Intel GPUs
 
 upstream packages/linux/patches/default/9900-i915-10bit-hack.patch 79e95885b65f08fc5509eecac8d737e25ef3e1afcbeff6b647e63f97223e15a7
 upstream projects/Generic/patches/linux/0101-drm-edid-add-half-sbs-1080p-stereo-modes.patch e15386346771ced1a127e1c0979ba38388d43cd40c363ed38d310835df821516
@@ -45,3 +47,28 @@ upstream projects/Generic/patches/linux/linux-9944-intel-hdmi-deferred-link-chec
 upstream projects/Generic/patches/linux/linux-9945-lldv-format-lab.patch b44fb2b3c825ee0ae4757c3e3df92d0ef2e9836b0813c5591e0bcc1b5fb38dc9
 upstream projects/Generic/patches/linux/linux-9948-intel-hdmi-ready-recovery.patch c10f4aa258ca6d2be95a175006389362ccfad3566cff1e892f0b162faf486780
 upstream projects/Generic/patches/linux/linux-9949-intel-hdmi-pin-out.patch cc3fed08eb2e54a3f3ddc5e4ee666cfdfe052419b15ecae3e85a59352b8823e8
+upstream projects/Generic/patches/linux/linux-9950-05-gmbus-fw-access.patch 32f93668d018a638aa15f4b4e9b52143b4eabdc4dd2b654f451f56fc04017e82
+upstream projects/Generic/patches/linux/linux-9950-06-gmbus-read-only-sampling.patch 677a197033afe2d59252bdaac326482c4838805470c6a3c1fe81958cbff0d19d
+upstream projects/Generic/patches/linux/linux-9950-07-gmbus-pullup-preservation.patch 6680d4d8da9c83b0049c62b98ff618edd41ede58c5142851b10162ecc63b89a6
+upstream projects/Generic/patches/linux/linux-9950-08-gmbus-clock-gating-order.patch 98ec8feeafe4f3146729e1d8a68488f23757d7dd0868f6ec7c87be521fee3635
+upstream projects/Generic/patches/linux/linux-9950-09-ptl-gmbus-mask-bits.patch 7acfbc29ba89ce0422634a0725358cfef65b9dc22be8395bb9e38ee673fb24df
+upstream projects/Generic/patches/linux/linux-9971-amd-native-lldv-rgb10-lab.patch 6e6eb9d841fd1863bace742f8dc9365dd5b7463946e3e60ba47679590e31bcec
+upstream projects/Generic/patches/linux/linux-9973-intel-legacy-lldv.patch bea4b2a7015841041a643a307627b314cb1e57e7d55ec7331588e1ef360f6c31
+upstream projects/Generic/patches/linux/linux-9974-lldv-format-coverage.patch ff741256ec53fec02a4da99fd90c316f6348e1069d7aaf6911d140d0ed32d60e
+upstream projects/Generic/patches/linux/linux-9976-intel-native-lldv-rgb10.patch a7d9f343dba332c74a4970ad68e7b9bfe0038a23b1b989713243c101df959dd1
+upstream projects/Generic/patches/linux/linux-9986-lldv-rounded-cta-clock.patch 8c2724110b75d65674cee2772003a18762f0225675166562d100f65ea50a4260
+upstream projects/Generic/patches/linux/linux-9987-lldv-packed-422-12.patch bb452fda1c170943e9eeb0a112e39018d201354f4649c93733ccbf75c8392135
+local linux-9990-intel-hdr10-packed-422-12.patch
+local linux-9991-intel-sdr-hdmi-format.patch
+upstream projects/Generic/patches/linux/linux-9994-intel-displayport-hdr10-depth.patch 4764c5696e6d4d857fd7acb8264a676c6cdfbe648740d5e07868bb0019ccfe9f
+upstream projects/Generic/patches/linux/linux-9996-hdr10-native-ycbcr.patch fefdb305a244fd4ff6d2c9e993e9e8d5bbd7e83f8eccf7757a7d1fe63d914a10
+upstream projects/Generic/patches/linux/linux-9997-native-ycbcr-precision.patch 7fe7ac3b4f419f754149ab3f01ee27f4d87004dc8a136b2e6c9fad44c333acdf
+upstream projects/Generic/patches/linux/linux-9998-hdr-auto-ycbcr.patch acbeb4637893cd7bae9fe35c3bd68c9ae39682a583c8f908438b3cfdf0e0ca4c
+upstream projects/Generic/patches/linux/linux-9999-intel-hdmi-link-confirmation.patch f92a7d7cf91cb3f4086e38f87948cf234bff5292181be498070bdf1ae39ff3e4
+upstream projects/Generic/patches/linux/7.4/0001-drm-i915-hdr10-xv36.patch 4afe8c68213670f3474d2a2c71144f9be4bd79db623f12f959a09726bc14e8fb
+upstream projects/Generic/patches/linux/7.4/0003-drm-cb1-output-state.patch e230c847a44454c4e1d4be0e65a48dfc5bab069393313e81d8b3da43e1100d7e
+upstream projects/Generic/patches/linux/7.4/0004-drm-i915-recheck-connected-hdmi.patch 6c1de574b4661c1928f875cafaa894574ea5efa2bfb0ce1fda8e92b418853377
+upstream projects/Generic/patches/linux/7.4/0005-drm-i915-restore-hdmi-scrambling.patch f775f95835c6b8c1a791b4a70209129d19d3f4477bc9366e5b090a897e146db9
+upstream projects/Generic/patches/linux/7.4/0006-drm-i915-hdr10-422-legacy.patch 840aed5c9a50702b1d01c2c3aa96c1f084326f6d9e25bfe6f22411beca0de168
+upstream projects/Generic/patches/linux/7.4/0008-drm-cb1-displayport-range.patch 9e43c9c8e03f5624ca637796e588f309ac5699fc07dcc05231ce6ebd41294295
+local 0010-drm-i915-preserve-hdmi-hdr-on-audio-enable.patch

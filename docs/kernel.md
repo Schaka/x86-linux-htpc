@@ -6,10 +6,10 @@ The stock kernel of a distribution cannot send Dolby Vision or HDR10+ on HDMI. T
 
 | Area | Files | Change |
 |---|---|---|
-| Intel display (`i915`, `xe`) | `drivers/gpu/drm/i915/display/` | Dolby Vision signaling, HDR10+ metadata, a check of the HDMI link, deep color for HDR10 |
+| Intel display (`i915`, `xe`) | `drivers/gpu/drm/i915/display/` | Dolby Vision signaling, HDR10+ metadata, deep color and YCbCr formats for HDR10, YCbCr formats for SDR, checks and recovery of the HDMI link |
 | HDMI helpers | `drivers/video/hdmi.c`, `include/linux/hdmi.h` | The Dolby Vision vendor InfoFrame (a data packet on HDMI that describes the signal) |
 | HDMI audio | `sound/hda/codecs/hdmi/hdmi.c` | Turns the HDMI audio output back on after a change of the display link. A new display mode for a video is such a change. Only the Alder Lake-P class needs this. It includes the N-series. |
-| DRM core | `drivers/gpu/drm/drm_connector.c`, `drm_atomic_uapi.c` and others | The HDR10+ metadata property of the connector |
+| DRM core | `drivers/gpu/drm/drm_connector.c`, `drm_atomic_uapi.c` and others | The connector properties `HDR10PLUS_METADATA` and `CB1_OUTPUT_STATE` |
 | EDID modes | `drivers/gpu/drm/drm_edid.c` | Extra 3D modes |
 
 The patches add these properties to the HDMI connector. A player that is the DRM master sets them in its atomic commit (the call that changes the display state).
@@ -18,8 +18,10 @@ The patches add these properties to the HDMI connector. A player that is the DRM
 |---|---|---|
 | `DVBRIDGE_DV_STANDARD_LAB` | Boolean | Turns on TV-led Dolby Vision for the next frames |
 | `HDR10PLUS_METADATA` | Blob | The HDR10+ metadata of the current frame |
-| `DVBRIDGE_HDR10_DEEP_COLOR` | Boolean | Asks for 10-bit or deeper output for HDR10 |
-| `CB1_LLDV_FORMAT` | Enumeration | The pixel format for low-latency Dolby Vision. The Alder Lake-P class has it on each HDMI connector. |
+| `DVBRIDGE_HDR10_DEEP_COLOR` | Enumeration | The HDR10 format. 0 is off. 1 asks for 10-bit or deeper output. The other values ask for one exact YCbCr format. |
+| `CB1_LLDV_FORMAT` | Enumeration | The pixel format for low-latency Dolby Vision. Intel GPUs from display version 9, for example the Alder Lake-P class, have it on each HDMI connector. |
+| `CB1_SDR_HDMI_FORMAT` | Range | An exact RGB or YCbCr 4:4:4 format and depth for SDR. 0 is off. Intel GPUs have it from display version 11. |
+| `CB1_OUTPUT_STATE` | Range, read only | The format that the display hardware sends on the link |
 
 The Intel patch also adds the module parameter `i915.spd_sdi`. It sets the device type that the HTPC reports to the TV. The default value 1 means "digital set-top box". Some TVs select a PC picture mode for the device type "PC".
 
@@ -36,22 +38,24 @@ DKMS (a system that builds extra kernel modules for each kernel) cannot carry th
 | `upstream PATH SHA256` | A file of libreelec-x86-DV at the commit in `kernel/upstream.conf`, with its checksum |
 | `local FILE` | A patch in `kernel/patches/`. It is an upstream patch with a rebase on Linux 7.3. |
 
+The upstream project follows Linux 7.4. A patch needs a local copy if it does not apply to Linux 7.3, or if it applies but does not compile.
+
 `kernel/apply-series.sh KERNEL_SOURCE_DIR` applies the series to a fresh kernel tree. It downloads the upstream files into `~/.cache/x86-linux-htpc/`, checks each checksum and stops at the first patch that does not apply.
 
-The series contains the shared DRM and HDMI patches and the Intel patches. The project targets Intel GPUs, so the AMD patches of the upstream project are not in the series. The comments at the top of the series list each left-out patch and the reason.
+The series contains the shared DRM and HDMI patches and the Intel patches. The project targets Intel GPUs, so the patches that change only the AMD display driver are not in the series. Some upstream patches change the Intel and the AMD driver together. `kernel/apply-series.sh` leaves out the AMD part of each patch. The comments at the top of the series list each left-out patch and the reason.
 
 ## Build
 
 The build takes the kernel source package of the distribution and adds the patches. So the new kernel has the same configuration and the same patches as the stock kernel of the distribution.
 
-On Fedora, `kernel.spec` applies the file `linux-kernel-test.patch` after the Fedora patches. The file is empty in the Fedora source package. The build puts the series into this file. It also sets `buildid` in `kernel.spec` to the release tag of the project, so the packages install next to the stock kernel. The Fedora patches for Linux 7.3.6 change none of the files that the series changes.
+On Fedora, `kernel.spec` applies the file `linux-kernel-test.patch` after the Fedora patches. The file is empty in the Fedora source package. The build puts the series into this file. It also sets `buildid` in `kernel.spec` to the release tag of the project, so the packages install next to the stock kernel. The Fedora patches for Linux 7.3.11 change none of the files that the series changes.
 
 Two scripts build the packages:
 
 | Script | Use |
 |---|---|
-| `kernel/build-in-container.sh 7.3.6-300.fc45 OUTPUT_DIR` | Builds in a Fedora container with podman. The build machine needs no Fedora of the same release. |
-| `kernel/build-fedora.sh 7.3.6-300.fc45 OUTPUT_DIR` | Builds on a Fedora system of the same release. As root, it also installs the build dependencies. |
+| `kernel/build-in-container.sh 7.3.11-300.fc45 OUTPUT_DIR` | Builds in a Fedora container with podman. The build machine needs no Fedora of the same release. |
+| `kernel/build-fedora.sh 7.3.11-300.fc45 OUTPUT_DIR` | Builds on a Fedora system of the same release. As root, it also installs the build dependencies. |
 | `kernel/newest-fedora-kernel.sh 45 OUTPUT_DIR` | Prints the newest kernel build of a Fedora release. It says whether the series fits its Linux version, and whether `OUTPUT_DIR` has the patched packages of this build. |
 | `kernel/vbt-hdmi-rate.py VBT [OUTPUT] [--level-shift ENTRY]` | Shows the HDMI rate limit and the HDMI level shift in a VBT of the board firmware. With `OUTPUT`, it writes a copy with the platform maximum, and with `--level-shift`, also with another entry of the swing table. [hardware.md](hardware.md) describes when the copy helps and how the kernel loads it. |
 

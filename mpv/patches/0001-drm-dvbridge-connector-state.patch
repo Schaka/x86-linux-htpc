@@ -11,9 +11,10 @@ a VT switch, and the cursor then stays over the picture of mpv.
 
 The kernel keeps a CB1 transport on after a player ends without its
 restore, for example after a crash. Without --drm-dvbridge, the DRM output
-turns DVBRIDGE_DV_STANDARD_LAB, DVBRIDGE_HDR10_DEEP_COLOR and
-CB1_LLDV_FORMAT off when it takes the display. With --drm-dvbridge, it
-sets them back to 0 at the end, not to the values that it found.
+turns DVBRIDGE_DV_STANDARD_LAB, DVBRIDGE_HDR10_DEEP_COLOR,
+CB1_LLDV_FORMAT and CB1_SDR_HDMI_FORMAT off when it takes the display.
+With --drm-dvbridge, it sets them back to 0 at the end, not to the values
+that it found.
 
 Such an owner also leaves "max bpc" at the 8 bits of Dolby Vision, and a
 compositor keeps it. Without --drm-dvbridge, the DRM output sets "max bpc"
@@ -22,7 +23,7 @@ it sets "max bpc" to the top of its range at the end.
 
 License: the license of mpv.
 diff --git a/video/out/drm_atomic.c b/video/out/drm_atomic.c
-index ffdaa39..eeaed76 100644
+index ffdaa39..c63c023 100644
 --- a/video/out/drm_atomic.c
 +++ b/video/out/drm_atomic.c
 @@ -17,6 +17,7 @@
@@ -33,7 +34,7 @@ index ffdaa39..eeaed76 100644
  
  #include "common/common.h"
  #include "common/msg.h"
-@@ -404,6 +405,183 @@ bool drm_atomic_save_old_state(struct drm_atomic_context *ctx)
+@@ -404,6 +405,185 @@ bool drm_atomic_save_old_state(struct drm_atomic_context *ctx)
      return ret;
  }
  
@@ -94,6 +95,7 @@ index ffdaa39..eeaed76 100644
 +        {ctx->connector, "DVBRIDGE_DV_STANDARD_LAB", !hdr10, NULL, !hdr10, DRM_ATOMIC_RESTORE_ZERO},
 +        {ctx->connector, "DVBRIDGE_HDR10_DEEP_COLOR", 0, NULL, hdr10, DRM_ATOMIC_RESTORE_ZERO},
 +        {ctx->connector, "CB1_LLDV_FORMAT", 0, NULL, false, DRM_ATOMIC_RESTORE_ZERO},
++        {ctx->connector, "CB1_SDR_HDMI_FORMAT", 0, NULL, false, DRM_ATOMIC_RESTORE_ZERO},
 +        {ctx->connector, "HDR_OUTPUT_METADATA", 0, NULL, false, DRM_ATOMIC_RESTORE_ZERO},
 +        {ctx->connector, "max bpc", hdr10 ? 10 : 8, NULL, true, DRM_ATOMIC_RESTORE_MAX},
 +        {ctx->connector, "Broadcast RGB", 0, "Full", true, DRM_ATOMIC_RESTORE_OLD},
@@ -150,6 +152,7 @@ index ffdaa39..eeaed76 100644
 +{
 +    static const char *const transports[] = {
 +        "DVBRIDGE_DV_STANDARD_LAB", "DVBRIDGE_HDR10_DEEP_COLOR", "CB1_LLDV_FORMAT",
++        "CB1_SDR_HDMI_FORMAT",
 +    };
 +    for (int i = 0; i < MP_ARRAY_SIZE(transports); i++) {
 +        uint64_t value = 0;

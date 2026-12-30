@@ -1,6 +1,6 @@
 Tone curve of the CB1 Basic HDR10 mode on the IPT intensity.
 
-Fork-commit: 5f00846ac146d6afd8dd024ca070230994913e89
+Fork-commit: 1b092c09be53c563178856002e2bdc1b5f259100
 
 Why this patch exists:
 
@@ -13,9 +13,9 @@ CB1 keeps the old curve only for the Expert mode (cb1_tone_path). The
 Basic mode of CB1 sets film_strength to 0, so the new path does extra
 work for no film response.
 
-On an Intel N100 class GPU, the extra work drops about 65 frames in
+On an Intel N100 class GPU, the extra work drops about 70 frames in
 8 seconds of a 4K 60 Hz Dolby Vision profile 5 video. With this patch,
-it drops 7 to 8. libplacebo 7.372 dropped 2 to 3, and the GPU was 99.7 %
+it drops about 12. libplacebo 7.372 dropped 2 to 3, and the GPU was 99.7 %
 busy there too. The shader of the pass is again the shader of libplacebo
 7.372, and the picture of the Basic mode is the one of CB1 with
 libplacebo 7.372.

@@ -44,9 +44,30 @@ upstream_patch() {
 	printf '%s\n' "${cached}"
 }
 
+# Prints a patch without the file sections of the AMD display driver. The
+# project targets Intel GPUs, and the AMD hunks of a patch that also changes
+# the Intel driver need the AMD patches, which the series does not have.
+without_amd() {
+	awk '
+		/^diff --git / { skip = /\/drivers\/gpu\/drm\/amd\// }
+		/^--- / {
+			old = $0
+			if ((getline new) > 0 && new ~ /^\+\+\+ /) {
+				skip = (old new) ~ /\/drivers\/gpu\/drm\/amd\//
+				if (!skip) { print old; print new }
+				next
+			}
+			if (!skip) { print old; print new }
+			next
+		}
+		!skip
+	' "$1"
+}
+
 apply_patch() {
 	local source_dir="$1" patch_file="$2" name="$3"
-	if patch -d "${source_dir}" -p1 --forward --no-backup-if-mismatch --quiet <"${patch_file}"; then
+	if without_amd "${patch_file}" |
+		patch -d "${source_dir}" -p1 --forward --no-backup-if-mismatch --quiet; then
 		printf 'Applied %s\n' "${name}"
 	else
 		fail "Patch does not apply: ${name}. See the skill kernel-patches."

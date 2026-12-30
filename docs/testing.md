@@ -6,7 +6,7 @@
 
 | Format | On the HTPC | On the TV or the receiver |
 |---|---|---|
-| Dolby Vision | The connector state shows the Dolby Vision vendor InfoFrame, in `/sys/kernel/debug/dri/<card>/i915_display_info` on Intel. The log of the CB1 mpv or of Kodi shows the CB1 output mode. | The TV shows its Dolby Vision logo or mode |
+| Dolby Vision | On Intel, the kernel log shows the Dolby Vision vendor InfoFrame with the line `Dolby: signal 1`. The log has this line only while `/sys/module/drm/parameters/debug` is `0x04`, so set it before you start the video, and set it back to `0` after the test. The log of the CB1 mpv or of Kodi shows the CB1 output mode. | The TV shows its Dolby Vision logo or mode |
 | HDR10 | The connector has an `HDR_OUTPUT_METADATA` blob with the PQ transfer function. `drm_info` shows it. | The TV shows HDR |
 | HDR10+ | The connector has an `HDR10PLUS_METADATA` blob that changes during playback | The TV shows HDR10+ |
 | Frame rate | The output mode matches the frame rate of the video | Motion in a slow camera pan is smooth |

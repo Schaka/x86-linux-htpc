@@ -87,7 +87,7 @@ def show_home():
 
 
 def kodi_running():
-    result = subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", "kodi.bin"],
+    result = subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", "kodi-gbm"],
                             capture_output=True)
     return result.returncode == 0
 

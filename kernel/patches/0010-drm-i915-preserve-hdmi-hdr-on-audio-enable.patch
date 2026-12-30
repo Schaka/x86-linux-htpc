@@ -1,0 +1,147 @@
+drm/i915/hdmi: preserve static HDR across fastsets and audio enable
+
+The HDR fastset path currently drops DRM transmission even for an
+unchanged packet. The normal DIP writer already disables the slot
+before replacing its payload. Keep an enabled, checksum-valid packet
+when it contains the requested metadata.
+
+Full modesets program HDMI packets before the transcoder starts. Check
+the static PQ slot once after DDI audio setup under the same display
+commit, using the native HDMI reader. Only restore a missing or stale
+packet. Never touch the video registers from an HDA callback.
+
+Upstream: libreelec-x86-DV 2dc6392565d72a9ad6adea1c729f0e9c80e70256
+  projects/Generic/patches/linux/7.4/0010-drm-i915-preserve-hdmi-hdr-on-audio-enable.patch
+Rebased on Linux 7.3: 7.3 has no drm_warn_ratelimited(), so the message
+goes through dev_warn_ratelimited().
+Fits: Linux 7.3
+SPDX-License-Identifier: GPL-2.0-only
+
+---
+diff --git a/drivers/gpu/drm/i915/display/intel_ddi.c b/drivers/gpu/drm/i915/display/intel_ddi.c
+--- a/drivers/gpu/drm/i915/display/intel_ddi.c
++++ b/drivers/gpu/drm/i915/display/intel_ddi.c
+@@ -3656,11 +3656,32 @@
+ 	drm_connector_update_privacy_screen(conn_state);
+ }
+ 
++static void intel_ddi_audio_enable(struct intel_encoder *encoder,
++				   const struct intel_crtc_state *crtc_state,
++				   const struct drm_connector_state *conn_state)
++{
++	intel_audio_codec_enable(encoder, crtc_state, conn_state);
++
++	/* Check the live static PQ slot once, after codec and ELD setup. */
++	if (!crtc_state->has_audio || !crtc_state->has_hdmi_sink ||
++	    !intel_crtc_has_type(crtc_state, INTEL_OUTPUT_HDMI) ||
++	    conn_state->hdr10plus_metadata ||
++	    !(crtc_state->infoframes.enable &
++	      intel_hdmi_infoframe_enable(HDMI_INFOFRAME_TYPE_DRM)) ||
++	    crtc_state->infoframes.drm.drm.eotf != HDMI_EOTF_SMPTE_ST2084)
++		return;
++
++	if (intel_hdmi_sync_hdr_infoframe(encoder, crtc_state))
++		dev_warn_ratelimited(to_intel_display(encoder)->drm->dev,
++				     "HDMI %s: restored HDR InfoFrame after audio enable\n",
++				     transcoder_name(crtc_state->cpu_transcoder));
++}
++
+ static void intel_ddi_update_pipe_hdmi(struct intel_encoder *encoder,
+ 				       const struct intel_crtc_state *crtc_state,
+ 				       const struct drm_connector_state *conn_state)
+ {
+-	intel_hdmi_fastset_infoframes(encoder, crtc_state, conn_state);
++	intel_hdmi_sync_hdr_infoframe(encoder, crtc_state);
+ }
+ 
+ void intel_ddi_update_pipe(struct intel_atomic_state *state,
+@@ -5493,7 +5514,7 @@
+ 	encoder->post_pll_disable = intel_ddi_post_pll_disable;
+ 	encoder->post_disable = intel_ddi_post_disable;
+ 	encoder->update_pipe = intel_ddi_update_pipe;
+-	encoder->audio_enable = intel_audio_codec_enable;
++	encoder->audio_enable = intel_ddi_audio_enable;
+ 	encoder->audio_disable = intel_audio_codec_disable;
+ 	encoder->get_hw_state = intel_ddi_get_hw_state;
+ 	encoder->sync_state = intel_ddi_sync_state;
+diff --git a/drivers/gpu/drm/i915/display/intel_hdmi.c b/drivers/gpu/drm/i915/display/intel_hdmi.c
+--- a/drivers/gpu/drm/i915/display/intel_hdmi.c
++++ b/drivers/gpu/drm/i915/display/intel_hdmi.c
+@@ -1426,32 +1426,40 @@
+ 				      &pipe->infoframes.hdmi);
+ }
+ 
+-void intel_hdmi_fastset_infoframes(struct intel_encoder *encoder,
+-				   const struct intel_crtc_state *crtc_state,
+-				   const struct drm_connector_state *conn_state)
++bool intel_hdmi_sync_hdr_infoframe(struct intel_encoder *encoder,
++				   const struct intel_crtc_state *crtc_state)
+ {
+ 	struct intel_display *display = to_intel_display(encoder);
+-	intel_reg_t reg = HSW_TVIDEO_DIP_CTL(display,
+-					    crtc_state->cpu_transcoder);
+-	u32 val = intel_de_read(display, reg);
+-
+-	/* Changed GMP HDR packets use a full modeset; unchanged ones need no write. */
++	intel_reg_t reg = HSW_TVIDEO_DIP_CTL(display, crtc_state->cpu_transcoder);
++	u32 drm_mask = intel_hdmi_infoframe_enable(HDMI_INFOFRAME_TYPE_DRM);
++	u32 val;
++
++	/* Display version 9 updates the GMP slot only during a full modeset. */
+ 	if (intel_hdmi_uses_gmp_hdr(crtc_state))
+-		return;
+-
+-	if ((crtc_state->infoframes.enable &
+-		intel_hdmi_infoframe_enable(HDMI_INFOFRAME_TYPE_DRM)) == 0 &&
+-			(val & VIDEO_DIP_ENABLE_DRM_GLK) == 0)
+-		return;
+-
+-	val &= ~(VIDEO_DIP_ENABLE_DRM_GLK);
+-
+-	intel_de_write(display, reg, val);
+-	intel_de_posting_read(display, reg);
+-
+-	intel_write_infoframe(encoder, crtc_state,
+-			      HDMI_INFOFRAME_TYPE_DRM,
++		return false;
++
++	val = intel_de_read(display, reg);
++	if (!(crtc_state->infoframes.enable & drm_mask)) {
++		if (val & VIDEO_DIP_ENABLE_DRM_GLK) {
++			intel_de_write(display, reg, val & ~VIDEO_DIP_ENABLE_DRM_GLK);
++			intel_de_posting_read(display, reg);
++			return true;
++		}
++		return false;
++	}
++
++	/* Do not interrupt a valid packet. The reader also checks its checksum. */
++	if (val & VIDEO_DIP_ENABLE_DRM_GLK) {
++		union hdmi_infoframe hw = {};
++
++		intel_read_infoframe(encoder, crtc_state, HDMI_INFOFRAME_TYPE_DRM, &hw);
++		if (!memcmp(&hw.drm, &crtc_state->infoframes.drm.drm, sizeof(hw.drm)))
++			return false;
++	}
++
++	intel_write_infoframe(encoder, crtc_state, HDMI_INFOFRAME_TYPE_DRM,
+ 			      &crtc_state->infoframes.drm);
++	return true;
+ }
+ 
+ static void hsw_set_infoframes(struct intel_encoder *encoder,
+diff --git a/drivers/gpu/drm/i915/display/intel_hdmi.h b/drivers/gpu/drm/i915/display/intel_hdmi.h
+--- a/drivers/gpu/drm/i915/display/intel_hdmi.h
++++ b/drivers/gpu/drm/i915/display/intel_hdmi.h
+@@ -51,9 +51,8 @@
+ bool intel_hdmi_uses_gmp_hdr(const struct intel_crtc_state *crtc_state);
+ void intel_hdmi_read_gcp_infoframe(struct intel_encoder *encoder,
+ 				   struct intel_crtc_state *crtc_state);
+-void intel_hdmi_fastset_infoframes(struct intel_encoder *encoder,
+-				   const struct intel_crtc_state *crtc_state,
+-				   const struct drm_connector_state *conn_state);
++bool intel_hdmi_sync_hdr_infoframe(struct intel_encoder *encoder,
++				   const struct intel_crtc_state *crtc_state);
+ void intel_read_infoframe(struct intel_encoder *encoder,
+ 			  const struct intel_crtc_state *crtc_state,
+ 			  enum hdmi_infoframe_type type,
