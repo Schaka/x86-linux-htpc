@@ -19,14 +19,14 @@ asset=htpc-control-x86_64-linux
 
 check_settings() {
 	local port
-	port="$(config_get CONTROL_API_PORT 8780)"
+	port="$(config_value CONTROL_API_PORT 8780)"
 	[[ "${port}" =~ ^[0-9]+$ && "${port}" -ge 1024 && "${port}" -le 65535 ]] ||
 		fail "CONTROL_API_PORT must be a port from 1024 to 65535, not ${port}."
-	case "$(config_get CONTROL_DLNA yes)" in
+	case "$(config_value CONTROL_DLNA yes)" in
 	yes | no) ;;
 	*) fail "CONTROL_DLNA must be yes or no." ;;
 	esac
-	case "$(config_get CONTROL_DIAL yes)" in
+	case "$(config_value CONTROL_DIAL yes)" in
 	yes | no) ;;
 	*) fail "CONTROL_DIAL must be yes or no." ;;
 	esac
@@ -57,10 +57,10 @@ fetch_program() {
 open_firewall() {
 	local port zone
 	command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1 || return 0
-	port="$(config_get CONTROL_API_PORT 8780)"
+	port="$(config_value CONTROL_API_PORT 8780)"
 	zone="$(firewall-cmd --get-default-zone)"
 	firewall_allow "${zone}" "--add-port=${port}/tcp" "--query-port=${port}/tcp" "TCP port ${port}"
-	if [[ "$(config_get CONTROL_DLNA yes)" == yes || "$(config_get CONTROL_DIAL yes)" == yes ]]; then
+	if [[ "$(config_value CONTROL_DLNA yes)" == yes || "$(config_value CONTROL_DIAL yes)" == yes ]]; then
 		firewall_allow "${zone}" --add-service=ssdp --query-service=ssdp SSDP
 	fi
 }

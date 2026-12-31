@@ -75,7 +75,7 @@ check "The shim can load PyGObject for its MPRIS media control" mpris_available
 check "mpv.conf includes the options of x86-linux-htpc" mpv_conf_includes_options
 check "The user service starts with the Plasma session" service_enabled
 
-if [[ "$(config_get JELLYFIN_MPV system)" == cb1 ]]; then
+if [[ "$(config_value JELLYFIN_MPV system)" == cb1 ]]; then
 	check "The CB1 mpv is installed" cb1_mpv_present
 	check "The shim starts the CB1 mpv" shim_uses_cb1_mpv
 	check "The scripts of the CB1 mpv are installed" cb1_scripts_present

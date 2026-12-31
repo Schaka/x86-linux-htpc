@@ -27,7 +27,7 @@ system_scripts=(htpc-refresh.lua)
 
 mpv_mode() {
 	local mode
-	mode="$(config_get JELLYFIN_MPV system)"
+	mode="$(config_value JELLYFIN_MPV system)"
 	case "${mode}" in
 	system | cb1) printf '%s\n' "${mode}" ;;
 	*) fail "JELLYFIN_MPV must be system or cb1, not ${mode}." ;;

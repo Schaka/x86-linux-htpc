@@ -59,7 +59,10 @@ jobs:
         # A person writes it, because a list of commits does not tell a user what changed for them.
         run: |
           notes=".github/releases/$VERSION.md"
-          if ! grep -q '[^[:space:]]' "$notes"; then
+          if [ "$GITHUB_REF_TYPE" != tag ] && [ ! -e "$notes" ]; then
+            # A run by hand publishes nothing, so it needs no message.
+            notes=/dev/null
+          elif ! grep -q '[^[:space:]]' "$notes"; then
             echo "::error::$notes is missing or empty. Write the message of the release into it."
             exit 1
           fi

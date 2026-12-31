@@ -23,6 +23,14 @@ config_get() {
 	printf '%s\n' "${default}"
 }
 
+# The same, but an empty value also gives the default. For the keys that
+# htpc-control reads, which treats an empty value this way.
+config_value() {
+	local value
+	value="$(config_get "$1")"
+	printf '%s\n' "${value:-$2}"
+}
+
 config_require() {
 	local key="$1" value
 	value="$(config_get "${key}")"

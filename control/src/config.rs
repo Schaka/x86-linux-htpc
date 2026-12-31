@@ -191,15 +191,22 @@ mod tests {
         let library = Path::new(env!("CARGO_MANIFEST_DIR")).join("../lib/htpc.sh");
         let values = parse(lines);
         for key in ["A", "B", "C", "D", "E", "F", "G", "MISSING"] {
-            let output = std::process::Command::new("bash")
-                .args(["-c", "source \"$1\"; config_get \"$2\" unset", "bash"])
-                .arg(&library)
-                .arg(key)
-                .env("HTPC_CONFIG", &file)
-                .output()
-                .unwrap();
-            let shell = String::from_utf8(output.stdout).unwrap();
-            assert_eq!(shell.strip_suffix('\n'), Some(values.get(key).map_or("unset", String::as_str)), "{key}");
+            let value = values.get(key).map(String::as_str);
+            assert_eq!(shell(&library, &file, "config_get", key), value.unwrap_or("unset"), "{key}");
+            // For the keys of control, an empty value is the default.
+            assert_eq!(shell(&library, &file, "config_value", key), value.filter(|v| !v.is_empty()).unwrap_or("unset"), "{key}");
         }
+    }
+
+    /// One answer of a reader of lib/htpc.sh, with the default "unset"
+    fn shell(library: &Path, file: &Path, function: &str, key: &str) -> String {
+        let output = std::process::Command::new("bash")
+            .args(["-c", "source \"$1\"; \"$2\" \"$3\" unset", "bash"])
+            .arg(library)
+            .args([function, key])
+            .env("HTPC_CONFIG", file)
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout).unwrap().trim_end_matches('\n').to_string()
     }
 }

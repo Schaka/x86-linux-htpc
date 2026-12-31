@@ -337,9 +337,10 @@ impl Controller {
         if !Path::new(WAKE).exists() {
             return Err(Error::not_installed("The component network-wake is not installed."));
         }
-        let status = process::run(&mut tokio::process::Command::new(WAKE)).await?.status;
-        if !status.success() {
-            return Err(Error::player("The Wake-on-LAN sender failed. Read WAKE_ON_LAN_MACS in htpc.conf."));
+        let output = process::run(&mut tokio::process::Command::new(WAKE)).await?;
+        if !output.status.success() {
+            let reason = String::from_utf8_lossy(&output.stderr);
+            return Err(Error::player(format!("The Wake-on-LAN sender failed. Read WAKE_ON_LAN_MACS in htpc.conf. {}", reason.trim())));
         }
         Ok(())
     }
