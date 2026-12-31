@@ -24,6 +24,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/htpc.sh"
 source "${HTPC_REPO_ROOT}/setup/questions.sh"
 # shellcheck source=setup/detect.sh
 source "${HTPC_REPO_ROOT}/setup/detect.sh"
+# shellcheck source=setup/validate.sh
+source "${HTPC_REPO_ROOT}/setup/validate.sh"
 # shellcheck source=setup/answers.sh
 source "${HTPC_REPO_ROOT}/setup/answers.sh"
 # shellcheck source=setup/apply.sh

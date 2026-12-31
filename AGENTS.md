@@ -43,7 +43,7 @@ Each kind of logic has one home. Put it there. A smaller change in another place
 | `control/` | The Rust program `htpc-control`: the REST API, the DLNA renderer, the DIAL launcher and the control of the players. All logic of that service lives here. |
 | `components/NAME/` | One installable part: `install.sh`, `check.sh`, `remove.sh`, its packages and the files that it puts on the machine, such as the helpers of a device or of the desktop |
 | `lib/` | Shell and Python code that more than one component uses, and all code that depends on the distribution |
-| `setup.sh`, `install.sh` | The questions of the setup, and the run of the components |
+| `setup.sh` with `setup/`, `install.sh` | The questions of the setup, and the run of the components |
 | `kernel/`, `kodi/`, `mpv/`, `cb1/` | The builds of the patched programs, and their patches |
 | `tools/` | Checks and helpers for people who work on the project |
 | `docs/` | The documents for the users |
