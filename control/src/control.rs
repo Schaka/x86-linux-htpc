@@ -24,6 +24,7 @@ use crate::players::jellyfin::{self, Jellyfin, PlayCommand};
 use crate::players::kodi;
 use crate::players::mpv::{MediaKind, Mpv};
 use crate::players::youtube::{self, Youtube};
+use crate::process;
 use crate::status::{PlayState, Running, Source, Status};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
@@ -336,7 +337,7 @@ impl Controller {
         if !Path::new(WAKE).exists() {
             return Err(Error::not_installed("The component network-wake is not installed."));
         }
-        let status = tokio::process::Command::new(WAKE).status().await?;
+        let status = process::run(&mut tokio::process::Command::new(WAKE)).await?.status;
         if !status.success() {
             return Err(Error::player("The Wake-on-LAN sender failed. Read WAKE_ON_LAN_MACS in htpc.conf."));
         }

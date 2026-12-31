@@ -28,6 +28,8 @@ If firewalld runs, the component opens the TCP port and SSDP in the default zone
 | `CONTROL_NAME` | `JELLYFIN_PLAYER_NAME`, else the host name | The name in Home Assistant and in the DLNA apps |
 | `CONTROL_BUILD_DIR` | `/var/tmp/htpc-control` | The folder of a local build |
 
+An empty value gives the default. If a value is wrong, the service does not start, and its journal names the key.
+
 The service reads the file at its start. After a change, run `sudo ./install.sh control-api` again, which restarts the service.
 
 ## Security

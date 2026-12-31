@@ -6,6 +6,8 @@ use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
+use anyhow::{Context, Result, bail};
+
 pub(crate) const DEFAULT_CONFIG: &str = "/etc/x86-linux-htpc/htpc.conf";
 pub(crate) const DEFAULT_PORT: u16 = 8780;
 const DEFAULT_NAME: &str = "HTPC";
@@ -38,21 +40,19 @@ pub(crate) struct Config {
 
 impl Config {
     /// A missing file gives the defaults, because the service also runs
-    /// before the setup writes the file.
-    pub(crate) fn load(path: &Path) -> Config {
+    /// before the setup writes the file. A file that cannot be read and a
+    /// value that does not parse are errors, so a typo never turns into a
+    /// default.
+    pub(crate) fn load(path: &Path) -> Result<Config> {
         let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
-            Err(error) => {
-                if error.kind() != ErrorKind::NotFound {
-                    tracing::warn!("cannot read {}: {error}", path.display());
-                }
-                String::new()
-            }
+            Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
+            Err(error) => return Err(error).with_context(|| format!("cannot read {}", path.display())),
         };
-        Config::from_values(&parse(&text))
+        Config::from_values(&parse(&text)).with_context(|| format!("wrong value in {}", path.display()))
     }
 
-    fn from_values(values: &HashMap<String, String>) -> Config {
+    fn from_values(values: &HashMap<String, String>) -> Result<Config> {
         let get = |key: &str| values.get(key).map(String::as_str).unwrap_or_default();
         let name = [get("CONTROL_NAME"), get("JELLYFIN_PLAYER_NAME")]
             .into_iter()
@@ -60,19 +60,44 @@ impl Config {
             .map(String::from)
             .or_else(host_name)
             .unwrap_or_else(|| DEFAULT_NAME.into());
-        Config {
-            port: get("CONTROL_API_PORT").parse().unwrap_or(DEFAULT_PORT),
-            dlna: get("CONTROL_DLNA") != "no",
-            dial: get("CONTROL_DIAL") != "no",
+        Ok(Config {
+            port: port(get("CONTROL_API_PORT"))?,
+            dlna: switch("CONTROL_DLNA", get("CONTROL_DLNA"))?,
+            dial: switch("CONTROL_DIAL", get("CONTROL_DIAL"))?,
             name,
             home_screen_apps: get("HOME_SCREEN_APPS").split_whitespace().map(String::from).collect(),
-            jellyfin_mpv: match get("JELLYFIN_MPV") {
-                "cb1" => MpvBuild::Cb1,
-                _ => MpvBuild::System,
-            },
+            jellyfin_mpv: mpv_build(get("JELLYFIN_MPV"))?,
             home: env_path("HOME").unwrap_or_else(|| "/".into()),
             runtime_dir: env_path("XDG_RUNTIME_DIR").unwrap_or_else(std::env::temp_dir),
-        }
+        })
+    }
+}
+
+/// An empty value means the default, as in htpc.conf.example.
+fn port(value: &str) -> Result<u16> {
+    if value.is_empty() {
+        return Ok(DEFAULT_PORT);
+    }
+    match value.parse::<u16>() {
+        Ok(port) if port > 0 => Ok(port),
+        Ok(_) | Err(_) => bail!("CONTROL_API_PORT must be a port number, not {value}"),
+    }
+}
+
+/// A setting that is on unless the value is "no"
+fn switch(key: &str, value: &str) -> Result<bool> {
+    match value {
+        "" | "yes" => Ok(true),
+        "no" => Ok(false),
+        _ => bail!("{key} must be yes or no, not {value}"),
+    }
+}
+
+fn mpv_build(value: &str) -> Result<MpvBuild> {
+    match value {
+        "" | "system" => Ok(MpvBuild::System),
+        "cb1" => Ok(MpvBuild::Cb1),
+        _ => bail!("JELLYFIN_MPV must be system or cb1, not {value}"),
     }
 }
 
@@ -80,7 +105,7 @@ impl Config {
 impl Config {
     /// The defaults, with a home folder for the files of a test
     pub(crate) fn for_test(home: PathBuf) -> Config {
-        let mut config = Config::from_values(&HashMap::new());
+        let mut config = Config::from_values(&HashMap::new()).expect("no value is wrong");
         config.name = "Test HTPC".into();
         config.runtime_dir = home.clone();
         config.home = home;
@@ -119,6 +144,7 @@ fn host_name() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::Folder;
 
     #[test]
     fn parses_like_config_get() {
@@ -131,7 +157,7 @@ mod tests {
 
     #[test]
     fn reads_the_values() {
-        let config = Config::from_values(&parse("CONTROL_NAME=Living room\nCONTROL_API_PORT=9000\nCONTROL_DLNA=no\nCONTROL_DIAL=no\nJELLYFIN_MPV=cb1\n"));
+        let config = Config::from_values(&parse("CONTROL_NAME=Living room\nCONTROL_API_PORT=9000\nCONTROL_DLNA=no\nCONTROL_DIAL=no\nJELLYFIN_MPV=cb1\n")).unwrap();
         assert_eq!(config.name, "Living room");
         assert_eq!(config.port, 9000);
         assert!(!config.dlna);
@@ -140,11 +166,40 @@ mod tests {
     }
 
     #[test]
-    fn uses_defaults_for_bad_values() {
-        let config = Config::from_values(&parse("CONTROL_API_PORT=many\nJELLYFIN_MPV=other\n"));
+    fn refuses_each_wrong_value() {
+        for line in ["CONTROL_API_PORT=many", "CONTROL_API_PORT=0", "CONTROL_API_PORT=70000", "CONTROL_DLNA=No", "CONTROL_DIAL=off", "JELLYFIN_MPV=other"] {
+            let error = Config::from_values(&parse(line)).unwrap_err().to_string();
+            assert!(error.contains(line.split('=').next().unwrap()), "{line}: {error}");
+        }
+    }
+
+    #[test]
+    fn an_empty_value_is_the_default() {
+        let config = Config::from_values(&parse("CONTROL_API_PORT=\nCONTROL_DLNA=\nCONTROL_DIAL=\"\"\nJELLYFIN_MPV=\n")).unwrap();
         assert_eq!(config.port, DEFAULT_PORT);
-        assert!(config.dlna);
-        assert!(config.dial);
+        assert!(config.dlna && config.dial);
         assert_eq!(config.jellyfin_mpv, MpvBuild::System);
+    }
+
+    /// The setup scripts read the same file with config_get of lib/htpc.sh.
+    #[test]
+    fn reads_a_file_as_config_get_does() {
+        let lines = "# A=1\nA=2\nB=\"x y\"\n  C=3\nA=4\nbad line\nD=a=b\nE=\nF=\"open\nG='q'\n";
+        let folder = Folder::new("parity");
+        let file = folder.join("htpc.conf");
+        std::fs::write(&file, lines).unwrap();
+        let library = Path::new(env!("CARGO_MANIFEST_DIR")).join("../lib/htpc.sh");
+        let values = parse(lines);
+        for key in ["A", "B", "C", "D", "E", "F", "G", "MISSING"] {
+            let output = std::process::Command::new("bash")
+                .args(["-c", "source \"$1\"; config_get \"$2\" unset", "bash"])
+                .arg(&library)
+                .arg(key)
+                .env("HTPC_CONFIG", &file)
+                .output()
+                .unwrap();
+            let shell = String::from_utf8(output.stdout).unwrap();
+            assert_eq!(shell.strip_suffix('\n'), Some(values.get(key).map_or("unset", String::as_str)), "{key}");
+        }
     }
 }

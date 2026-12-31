@@ -7,7 +7,8 @@
 //! - `api`, `dlna` and `dial` take the requests of Home Assistant, the apps
 //!   and the phones.
 //! - `control` decides which player plays and sends it the commands.
-//! - `players`, `apps` and `desktop` talk to the programs on the HTPC.
+//! - `players`, `apps` and `desktop` talk to the programs on the HTPC, and
+//!   `process` runs them.
 //! - `status`, `error` and `config` are the types that all parts share.
 //! - `server` puts the parts together and runs them.
 
@@ -23,6 +24,7 @@ mod dlna;
 mod error;
 mod numbers;
 mod players;
+mod process;
 mod server;
 mod status;
 mod sync;

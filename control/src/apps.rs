@@ -15,6 +15,7 @@ use utoipa::ToSchema;
 
 use crate::config::Config;
 use crate::error::{Error, Result};
+use crate::process;
 
 pub(crate) const YOUTUBE_ENTRY: &str = "htpc-youtube-tv.desktop";
 pub(crate) const KODI_ENTRY: &str = "htpc-kodi.desktop";
@@ -121,7 +122,7 @@ pub(crate) async fn launch(config: &Config, desktop_id: &str, files: &[String]) 
 pub(crate) async fn run_detached(unit_prefix: &str, argv: &[String]) -> Result<()> {
     static STARTS: AtomicU64 = AtomicU64::new(0);
     let unit = format!("{unit_prefix}-{}-{}", std::process::id(), STARTS.fetch_add(1, Ordering::Relaxed));
-    let output = Command::new("systemd-run").args(["--user", "--collect", "--quiet", "--unit", &unit, "--"]).args(argv).output().await?;
+    let output = process::run(Command::new("systemd-run").args(["--user", "--collect", "--quiet", "--unit", &unit, "--"]).args(argv)).await?;
     if !output.status.success() {
         return Err(Error::player(format!("systemd-run failed: {}", String::from_utf8_lossy(&output.stderr).trim())));
     }

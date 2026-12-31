@@ -6,6 +6,8 @@ use std::time::Duration;
 
 use tokio::process::Command;
 
+use crate::process;
+
 const SCRIPT_NAME: &str = "htpc-control-home";
 
 /// The KWin script of minimize_windows
@@ -47,10 +49,10 @@ pub(crate) async fn minimize_windows(runtime_dir: &Path) {
 
 /// Ends a Flatpak app with all its processes.
 pub(crate) async fn kill_flatpak(app_id: &str) {
-    match Command::new("flatpak").args(["kill", app_id]).status().await {
-        Ok(status) if status.success() => {}
-        Ok(status) => tracing::warn!("flatpak kill {app_id} failed: {status}"),
-        Err(error) => tracing::warn!("cannot run flatpak: {error}"),
+    match process::run(Command::new("flatpak").args(["kill", app_id])).await {
+        Ok(output) if output.status.success() => {}
+        Ok(output) => tracing::warn!("flatpak kill {app_id} failed: {}", output.status),
+        Err(error) => tracing::warn!("{error}"),
     }
 }
 
@@ -67,6 +69,6 @@ async fn kwin_scripting(method_and_arguments: &[&str]) -> Option<String> {
 
 /// Runs busctl on the session bus and returns its output.
 async fn busctl(args: &[&str]) -> Option<String> {
-    let output = Command::new("busctl").arg("--user").args(args).output().await.ok()?;
+    let output = process::run(Command::new("busctl").arg("--user").args(args)).await.inspect_err(|error| tracing::warn!("{error}")).ok()?;
     Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }

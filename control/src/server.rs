@@ -27,7 +27,13 @@ pub async fn serve() -> ExitCode {
     // journald adds the time to each line.
     tracing_subscriber::fmt().without_time().with_target(false).with_ansi(false).init();
     let path = std::env::var_os("HTPC_CONFIG").map_or_else(|| PathBuf::from(config::DEFAULT_CONFIG), PathBuf::from);
-    let config = Config::load(&path);
+    let config = match Config::load(&path) {
+        Ok(config) => config,
+        Err(error) => {
+            tracing::error!("{error:#}");
+            return ExitCode::FAILURE;
+        }
+    };
     let port = config.port;
     let dlna_on = config.dlna;
     let config_dial = config.dial && apps::find(&config, "youtube").is_some();
