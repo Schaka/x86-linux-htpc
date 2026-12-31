@@ -48,8 +48,7 @@ const EVENT_TIMEOUT: Duration = Duration::from_secs(3);
 const SET_TIMEOUT: Duration = Duration::from_secs(60);
 const AVT_EVENT_NAMESPACE: &str = "urn:schemas-upnp-org:metadata-1-0/AVT/";
 
-static NOTIFY: LazyLock<Method> =
-    LazyLock::new(|| Method::from_bytes(b"NOTIFY").expect("NOTIFY is a valid method"));
+static NOTIFY: LazyLock<Method> = LazyLock::new(|| Method::from_bytes(b"NOTIFY").expect("NOTIFY is a valid method"));
 
 pub struct Dlna {
     controller: Arc<Controller>,
@@ -112,10 +111,7 @@ struct Renderer {
 
 impl Renderer {
     fn transport_state(&self, status: &Status) -> TransportState {
-        if self
-            .set_since
-            .is_some_and(|since| since.elapsed() < SET_TIMEOUT)
-        {
+        if self.set_since.is_some_and(|since| since.elapsed() < SET_TIMEOUT) {
             return TransportState::Stopped;
         }
         match status.state {
@@ -134,11 +130,7 @@ impl Renderer {
         if status.source == Source::Idle || self.set_since.is_some() {
             return (self.uri.clone(), self.metadata.clone());
         }
-        let uri = if self.started {
-            self.uri.clone()
-        } else {
-            status.url.clone().unwrap_or_default()
-        };
+        let uri = if self.started { self.uri.clone() } else { status.url.clone().unwrap_or_default() };
         let metadata = didl(status, &uri);
         (uri, metadata)
     }
@@ -147,10 +139,7 @@ impl Renderer {
     fn follow_player(&mut self, status: &Status) {
         if status.source != Source::Idle {
             self.starting_since = None;
-        } else if self
-            .starting_since
-            .is_none_or(|since| since.elapsed() > START_TIMEOUT)
-        {
+        } else if self.starting_since.is_none_or(|since| since.elapsed() > START_TIMEOUT) {
             self.starting_since = None;
             self.started = false;
         }
@@ -173,10 +162,7 @@ impl Dlna {
             udn: format!("uuid:{}", stable_uuid("dlna")),
             name: controller.config.name.clone(),
             controller,
-            http: reqwest::Client::builder()
-                .timeout(EVENT_TIMEOUT)
-                .build()
-                .expect("the HTTP client starts"),
+            http: reqwest::Client::builder().timeout(EVENT_TIMEOUT).build().expect("the HTTP client starts"),
             renderer: Arc::new(Mutex::new(Renderer::default())),
             subscribers: Mutex::new(HashMap::new()),
             changed: Notify::new(),
@@ -184,29 +170,15 @@ impl Dlna {
     }
 
     pub fn router(self: &Arc<Self>) -> Router {
-        let router = Router::new().route(
-            "/dlna/device.xml",
-            get(|State(dlna): State<Arc<Dlna>>| async move {
-                xml_response(description::device(&dlna.name, &dlna.udn))
-            }),
-        );
+        let router = Router::new().route("/dlna/device.xml", get(|State(dlna): State<Arc<Dlna>>| async move { xml_response(description::device(&dlna.name, &dlna.udn)) }));
         Service::ALL
             .into_iter()
             .fold(router, |router, service| {
                 let name = service.name();
                 router
-                    .route(
-                        &format!("/dlna/{name}.xml"),
-                        get(move || async move { xml_response(service.description()) }),
-                    )
-                    .route(
-                        &format!("/dlna/{name}/control"),
-                        post(move |dlna, headers, body| control(dlna, service, headers, body)),
-                    )
-                    .route(
-                        &format!("/dlna/{name}/event"),
-                        any(move |dlna, request| subscription(dlna, service, request)),
-                    )
+                    .route(&format!("/dlna/{name}.xml"), get(move || async move { xml_response(service.description()) }))
+                    .route(&format!("/dlna/{name}/control"), post(move |dlna, headers, body| control(dlna, service, headers, body)))
+                    .route(&format!("/dlna/{name}/event"), any(move |dlna, request| subscription(dlna, service, request)))
             })
             .with_state(self.clone())
     }
@@ -228,18 +200,12 @@ impl Dlna {
             }
             let status = updates.borrow_and_update().clone();
             self.renderer.lock().unwrap().follow_player(&status);
-            if last
-                .as_ref()
-                .is_some_and(|last| last.same_media_and_state(&status))
-            {
+            if last.as_ref().is_some_and(|last| last.same_media_and_state(&status)) {
                 continue;
             }
             let last_change = self.av_last_change(&status);
             last = Some(status);
-            self.notify(
-                |_, subscriber| subscriber.service == Service::AvTransport,
-                &[("LastChange", last_change)],
-            );
+            self.notify(|_, subscriber| subscriber.service == Service::AvTransport, &[("LastChange", last_change)]);
         }
     }
 
@@ -274,11 +240,7 @@ impl Dlna {
             // The renderer has no rendering values. An InstanceID without
             // values makes control points warn, so the event is empty.
             Service::RenderingControl => vec![("LastChange", String::new())],
-            Service::ConnectionManager => vec![
-                ("SourceProtocolInfo", String::new()),
-                ("SinkProtocolInfo", SINK_PROTOCOLS.into()),
-                ("CurrentConnectionIDs", "0".into()),
-            ],
+            Service::ConnectionManager => vec![("SourceProtocolInfo", String::new()), ("SinkProtocolInfo", SINK_PROTOCOLS.into()), ("CurrentConnectionIDs", "0".into())],
         }
     }
 
@@ -287,10 +249,7 @@ impl Dlna {
         let body = property_set(properties);
         let mut subscribers = self.subscribers.lock().unwrap();
         subscribers.retain(|_, subscriber| subscriber.expires > Instant::now());
-        for (sid, subscriber) in subscribers
-            .iter_mut()
-            .filter(|(sid, subscriber)| select(sid, subscriber))
-        {
+        for (sid, subscriber) in subscribers.iter_mut().filter(|(sid, subscriber)| select(sid, subscriber)) {
             let request = self
                 .http
                 .request(NOTIFY.clone(), &subscriber.callback)
@@ -319,10 +278,7 @@ impl Dlna {
         let duration = hms(status.duration.unwrap_or(0.0));
         match action {
             "SetAVTransportURI" => {
-                self.set_uri(
-                    element_text(body, "CurrentURI").unwrap_or_default(),
-                    element_text(body, "CurrentURIMetaData").unwrap_or_default(),
-                );
+                self.set_uri(element_text(body, "CurrentURI").unwrap_or_default(), element_text(body, "CurrentURIMetaData").unwrap_or_default());
                 Ok(vec![])
             }
             "Play" if !renderer.uri.is_empty() && !renderer.started => {
@@ -333,11 +289,7 @@ impl Dlna {
             "Pause" => self.set_paused(true).await,
             "Stop" => self.stop().await,
             "Seek" => self.seek(body).await,
-            "GetTransportInfo" => Ok(vec![
-                ("CurrentTransportState", state.as_str().into()),
-                ("CurrentTransportStatus", "OK".into()),
-                ("CurrentSpeed", "1".into()),
-            ]),
+            "GetTransportInfo" => Ok(vec![("CurrentTransportState", state.as_str().into()), ("CurrentTransportStatus", "OK".into()), ("CurrentSpeed", "1".into())]),
             "GetPositionInfo" => {
                 let position = hms(status.position.unwrap_or(0.0));
                 Ok(vec![
@@ -358,35 +310,20 @@ impl Dlna {
                 ("CurrentURIMetaData", metadata),
                 ("NextURI", String::new()),
                 ("NextURIMetaData", String::new()),
-                (
-                    "PlayMedium",
-                    if state.has_media() { "NETWORK" } else { "NONE" }.into(),
-                ),
+                ("PlayMedium", if state.has_media() { "NETWORK" } else { "NONE" }.into()),
                 ("RecordMedium", "NOT_IMPLEMENTED".into()),
                 ("WriteStatus", "NOT_IMPLEMENTED".into()),
             ]),
-            "GetTransportSettings" => Ok(vec![
-                ("PlayMode", "NORMAL".into()),
-                ("RecQualityMode", "NOT_IMPLEMENTED".into()),
-            ]),
+            "GetTransportSettings" => Ok(vec![("PlayMode", "NORMAL".into()), ("RecQualityMode", "NOT_IMPLEMENTED".into())]),
             "GetCurrentTransportActions" => Ok(vec![("Actions", state.actions().into())]),
-            "GetDeviceCapabilities" => Ok(vec![
-                ("PlayMedia", "NETWORK".into()),
-                ("RecMedia", "NOT_IMPLEMENTED".into()),
-                ("RecQualityModes", "NOT_IMPLEMENTED".into()),
-            ]),
+            "GetDeviceCapabilities" => Ok(vec![("PlayMedia", "NETWORK".into()), ("RecMedia", "NOT_IMPLEMENTED".into()), ("RecQualityModes", "NOT_IMPLEMENTED".into())]),
             _ => Err(Fault::INVALID_ACTION),
         }
     }
 
     fn set_uri(&self, uri: String, metadata: String) {
         tracing::info!("DLNA address {uri}");
-        *self.renderer.lock().unwrap() = Renderer {
-            uri,
-            metadata,
-            set_since: Some(Instant::now()),
-            ..Renderer::default()
-        };
+        *self.renderer.lock().unwrap() = Renderer { uri, metadata, set_since: Some(Instant::now()), ..Renderer::default() };
         self.changed.notify_one();
     }
 
@@ -406,10 +343,7 @@ impl Dlna {
         let audio = is_audio_item(&renderer.metadata);
         let shared = self.renderer.clone();
         tokio::spawn(async move {
-            if let Err(error) = controller
-                .play_url(&renderer.uri, title.as_deref(), audio)
-                .await
-            {
+            if let Err(error) = controller.play_url(&renderer.uri, title.as_deref(), audio).await {
                 tracing::warn!("DLNA start of {} failed: {error}", renderer.uri);
                 let mut current = shared.lock().unwrap();
                 current.started = false;
@@ -452,10 +386,7 @@ impl Dlna {
 
     fn connection_manager(action: &str) -> Result<Arguments, Fault> {
         match action {
-            "GetProtocolInfo" => Ok(vec![
-                ("Source", String::new()),
-                ("Sink", SINK_PROTOCOLS.into()),
-            ]),
+            "GetProtocolInfo" => Ok(vec![("Source", String::new()), ("Sink", SINK_PROTOCOLS.into())]),
             "GetCurrentConnectionIDs" => Ok(vec![("ConnectionIDs", "0".into())]),
             "GetCurrentConnectionInfo" => Ok(vec![
                 ("RcsID", "0".into()),
@@ -501,12 +432,7 @@ impl From<Error> for Fault {
     }
 }
 
-async fn control(
-    State(dlna): State<Arc<Dlna>>,
-    service: Service,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
+async fn control(State(dlna): State<Arc<Dlna>>, service: Service, headers: HeaderMap, body: Bytes) -> Response {
     let body = String::from_utf8_lossy(&body);
     let action = headers
         .get("soapaction")
@@ -527,14 +453,8 @@ async fn control(
 }
 
 fn soap_answer(service: Service, action: &str, arguments: &[(&str, String)]) -> Response {
-    let arguments: String = arguments
-        .iter()
-        .map(|(name, value)| format!("<{name}>{}</{name}>", escape(value)))
-        .collect();
-    let body = format!(
-        "<u:{action}Response xmlns:u=\"{}\">{arguments}</u:{action}Response>",
-        service.urn()
-    );
+    let arguments: String = arguments.iter().map(|(name, value)| format!("<{name}>{}</{name}>", escape(value))).collect();
+    let body = format!("<u:{action}Response xmlns:u=\"{}\">{arguments}</u:{action}Response>", service.urn());
     xml_response(envelope(&body))
 }
 
@@ -552,11 +472,7 @@ fn soap_fault(fault: &Fault) -> Response {
 }
 
 /// SUBSCRIBE and UNSUBSCRIBE of the UPnP event protocol (GENA)
-async fn subscription(
-    State(dlna): State<Arc<Dlna>>,
-    service: Service,
-    request: Request,
-) -> Response {
+async fn subscription(State(dlna): State<Arc<Dlna>>, service: Service, request: Request) -> Response {
     let headers = request.headers();
     let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
     let seconds = header("timeout")
@@ -575,9 +491,7 @@ async fn subscription(
                 .map(|callback| callback.trim_start_matches('<'))
                 .filter(|callback| callback.starts_with("http://"));
             match (callback, header("nt")) {
-                (Some(callback), Some("upnp:event")) => {
-                    dlna.subscribe(service, callback.to_string(), lifetime)
-                }
+                (Some(callback), Some("upnp:event")) => dlna.subscribe(service, callback.to_string(), lifetime),
                 _ => Err(StatusCode::PRECONDITION_FAILED),
             }
         }
@@ -595,21 +509,14 @@ async fn subscription(
 impl Dlna {
     fn renew(&self, sid: &str, lifetime: Duration) -> Result<(), StatusCode> {
         let mut subscribers = self.subscribers.lock().unwrap();
-        let subscriber = subscribers
-            .get_mut(sid)
-            .ok_or(StatusCode::PRECONDITION_FAILED)?;
+        let subscriber = subscribers.get_mut(sid).ok_or(StatusCode::PRECONDITION_FAILED)?;
         subscriber.expires = Instant::now() + lifetime;
         Ok(())
     }
 
     /// Adds a subscriber and returns its SID. The first event follows
     /// the answer, with all evented values.
-    fn subscribe(
-        self: &Arc<Self>,
-        service: Service,
-        callback: String,
-        lifetime: Duration,
-    ) -> Result<String, StatusCode> {
+    fn subscribe(self: &Arc<Self>, service: Service, callback: String, lifetime: Duration) -> Result<String, StatusCode> {
         let sid = format!("uuid:{}", random_uuid());
         {
             let mut subscribers = self.subscribers.lock().unwrap();
@@ -617,15 +524,7 @@ impl Dlna {
             if subscribers.len() >= MAX_SUBSCRIBERS {
                 return Err(StatusCode::SERVICE_UNAVAILABLE);
             }
-            subscribers.insert(
-                sid.clone(),
-                Subscriber {
-                    service,
-                    callback,
-                    expires: Instant::now() + lifetime,
-                    seq: 0,
-                },
-            );
+            subscribers.insert(sid.clone(), Subscriber { service, callback, expires: Instant::now() + lifetime, seq: 0 });
         }
         let dlna = self.clone();
         let first_sid = sid.clone();
@@ -639,11 +538,7 @@ impl Dlna {
 
     fn unsubscribe(&self, sid: Option<&str>) -> StatusCode {
         let removed = sid.and_then(|sid| self.subscribers.lock().unwrap().remove(sid));
-        if removed.is_some() {
-            StatusCode::OK
-        } else {
-            StatusCode::PRECONDITION_FAILED
-        }
+        if removed.is_some() { StatusCode::OK } else { StatusCode::PRECONDITION_FAILED }
     }
 }
 
@@ -651,10 +546,7 @@ fn subscribed(sid: &str, seconds: u64) -> Response {
     let mut response = StatusCode::OK.into_response();
     let headers = response.headers_mut();
     headers.insert("SID", HeaderValue::from_str(sid).expect("the SID is ASCII"));
-    headers.insert(
-        "TIMEOUT",
-        HeaderValue::from_str(&format!("Second-{seconds}")).expect("ASCII"),
-    );
+    headers.insert("TIMEOUT", HeaderValue::from_str(&format!("Second-{seconds}")).expect("ASCII"));
     response
 }
 
@@ -666,10 +558,7 @@ fn is_audio_item(metadata: &str) -> bool {
 
 pub fn xml_response(body: String) -> Response {
     let mut response = body.into_response();
-    response.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("text/xml; charset=\"utf-8\""),
-    );
+    response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/xml; charset=\"utf-8\""));
     response
 }
 
@@ -683,21 +572,13 @@ fn envelope(body: &str) -> String {
 /// The LastChange value: an XML document as text, so it is escaped once
 /// here and once more in the property set.
 fn last_change(namespace: &str, values: &[(&str, String)]) -> String {
-    let fields: String = values
-        .iter()
-        .map(|(k, v)| format!("<{k} val=\"{}\"/>", escape(v)))
-        .collect();
+    let fields: String = values.iter().map(|(k, v)| format!("<{k} val=\"{}\"/>", escape(v))).collect();
     format!("<Event xmlns=\"{namespace}\"><InstanceID val=\"0\">{fields}</InstanceID></Event>")
 }
 
 fn property_set(properties: &[(&str, String)]) -> String {
-    let fields: String = properties
-        .iter()
-        .map(|(k, v)| format!("<e:property><{k}>{}</{k}></e:property>", escape(v)))
-        .collect();
-    format!(
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<e:propertyset xmlns:e=\"urn:schemas-upnp-org:event-1-0\">{fields}</e:propertyset>"
-    )
+    let fields: String = properties.iter().map(|(k, v)| format!("<e:property><{k}>{}</{k}></e:property>", escape(v))).collect();
+    format!("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<e:propertyset xmlns:e=\"urn:schemas-upnp-org:event-1-0\">{fields}</e:propertyset>")
 }
 
 /// DIDL-Lite metadata of the media that plays
@@ -707,26 +588,14 @@ fn didl(status: &Status, uri: &str) -> String {
         item.push_str(&format!("<dc:title>{}</dc:title>", escape(title)));
     }
     if let Some(subtitle) = &status.subtitle {
-        item.push_str(&format!(
-            "<dc:creator>{0}</dc:creator><upnp:artist>{0}</upnp:artist>",
-            escape(subtitle)
-        ));
+        item.push_str(&format!("<dc:creator>{0}</dc:creator><upnp:artist>{0}</upnp:artist>", escape(subtitle)));
     }
     if let Some(image) = &status.image {
-        item.push_str(&format!(
-            "<upnp:albumArtURI>{}</upnp:albumArtURI>",
-            escape(image)
-        ));
+        item.push_str(&format!("<upnp:albumArtURI>{}</upnp:albumArtURI>", escape(image)));
     }
     item.push_str("<upnp:class>object.item.videoItem</upnp:class>");
-    let duration = status
-        .duration
-        .map(|d| format!(" duration=\"{}\"", hms(d)))
-        .unwrap_or_default();
-    item.push_str(&format!(
-        "<res protocolInfo=\"http-get:*:*:*\"{duration}>{}</res>",
-        escape(uri)
-    ));
+    let duration = status.duration.map(|d| format!(" duration=\"{}\"", hms(d))).unwrap_or_default();
+    item.push_str(&format!("<res protocolInfo=\"http-get:*:*:*\"{duration}>{}</res>", escape(uri)));
     format!(
         "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" \
          xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\"><item id=\"0\" parentID=\"-1\" restricted=\"1\">{item}</item></DIDL-Lite>"
@@ -741,11 +610,7 @@ fn hms(seconds: f64) -> String {
 
 /// H:MM:SS with an optional fraction, or MM:SS
 fn parse_hms(text: &str) -> Option<f64> {
-    let parts: Vec<f64> = text
-        .trim()
-        .split(':')
-        .map(|p| p.parse::<f64>().ok())
-        .collect::<Option<_>>()?;
+    let parts: Vec<f64> = text.trim().split(':').map(|p| p.parse::<f64>().ok()).collect::<Option<_>>()?;
     match parts.as_slice() {
         [h, m, s] => Some(h * 3600.0 + m * 60.0 + s),
         [m, s] => Some(m * 60.0 + s),
@@ -756,14 +621,7 @@ fn parse_hms(text: &str) -> Option<f64> {
 
 fn format_uuid(bytes: [u8; 16]) -> String {
     let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    format!(
-        "{}-{}-{}-{}-{}",
-        &hex[0..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..32]
-    )
+    format!("{}-{}-{}-{}-{}", &hex[0..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..32])
 }
 
 fn random_uuid() -> String {
@@ -771,10 +629,7 @@ fn random_uuid() -> String {
     let mut bytes = [0u8; 16];
     let read = std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut bytes));
     if read.is_err() {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
         bytes = now.to_le_bytes();
     }
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
@@ -788,8 +643,7 @@ fn random_uuid() -> String {
 ///
 /// The kind keeps the UDNs of different services on this machine apart.
 pub fn stable_uuid(kind: &str) -> String {
-    let machine_id =
-        std::fs::read_to_string("/etc/machine-id").unwrap_or_else(|_| "x86-linux-htpc".into());
+    let machine_id = std::fs::read_to_string("/etc/machine-id").unwrap_or_else(|_| "x86-linux-htpc".into());
     let hash = |salt: &str| {
         // FNV-1a, 64 bit
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -829,33 +683,17 @@ mod tests {
 
     #[test]
     fn reports_the_transport_state() {
-        let playing = Status {
-            source: Source::Url,
-            state: PlayState::Playing,
-            ..Status::default()
-        };
+        let playing = Status { source: Source::Url, state: PlayState::Playing, ..Status::default() };
         let idle = Status::default();
         let empty = Renderer::default();
         assert_eq!(empty.transport_state(&idle), TransportState::NoMediaPresent);
         assert_eq!(empty.transport_state(&playing), TransportState::Playing);
 
-        let set = Renderer {
-            uri: "http://h/a.mkv".into(),
-            set_since: Some(Instant::now()),
-            ..Renderer::default()
-        };
+        let set = Renderer { uri: "http://h/a.mkv".into(), set_since: Some(Instant::now()), ..Renderer::default() };
         assert_eq!(set.transport_state(&playing), TransportState::Stopped);
 
-        let starting = Renderer {
-            uri: "http://h/a.mkv".into(),
-            started: true,
-            starting_since: Some(Instant::now()),
-            ..Renderer::default()
-        };
-        assert_eq!(
-            starting.transport_state(&idle),
-            TransportState::Transitioning
-        );
+        let starting = Renderer { uri: "http://h/a.mkv".into(), started: true, starting_since: Some(Instant::now()), ..Renderer::default() };
+        assert_eq!(starting.transport_state(&idle), TransportState::Transitioning);
         assert_eq!(TransportState::Stopped.actions(), "Play");
     }
 

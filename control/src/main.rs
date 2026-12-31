@@ -73,13 +73,8 @@ fn print_openapi() -> ExitCode {
 
 async fn serve() -> ExitCode {
     // journald adds the time to each line.
-    tracing_subscriber::fmt()
-        .without_time()
-        .with_target(false)
-        .with_ansi(false)
-        .init();
-    let path = std::env::var_os("HTPC_CONFIG")
-        .map_or_else(|| PathBuf::from(config::DEFAULT_CONFIG), PathBuf::from);
+    tracing_subscriber::fmt().without_time().with_target(false).with_ansi(false).init();
+    let path = std::env::var_os("HTPC_CONFIG").map_or_else(|| PathBuf::from(config::DEFAULT_CONFIG), PathBuf::from);
     let config = Config::load(&path);
     let port = config.port;
     let dlna_on = config.dlna;
@@ -107,9 +102,7 @@ async fn serve() -> ExitCode {
         }
     };
     tracing::info!("API on port {port}");
-    let result = axum::serve(listener, router)
-        .with_graceful_shutdown(shutdown_signal())
-        .await;
+    let result = axum::serve(listener, router).with_graceful_shutdown(shutdown_signal()).await;
     if let Some(ssdp) = ssdp {
         ssdp.announce(Announcement::Byebye).await;
     }
@@ -136,9 +129,7 @@ fn start_dlna(controller: &Arc<Controller>, port: u16) -> (Router, Option<Arc<Ss
             Some(ssdp)
         }
         Err(error) => {
-            tracing::warn!(
-                "SSDP cannot open port 1900, so DLNA apps do not find the renderer: {error}"
-            );
+            tracing::warn!("SSDP cannot open port 1900, so DLNA apps do not find the renderer: {error}");
             None
         }
     };

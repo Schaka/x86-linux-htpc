@@ -25,11 +25,7 @@ pub enum Service {
 }
 
 impl Service {
-    pub const ALL: [Service; 3] = [
-        Service::AvTransport,
-        Service::RenderingControl,
-        Service::ConnectionManager,
-    ];
+    pub const ALL: [Service; 3] = [Service::AvTransport, Service::RenderingControl, Service::ConnectionManager];
 
     /// The short name of the service in the paths and in the service ID
     pub fn name(self) -> &'static str {
@@ -102,30 +98,15 @@ struct Variable {
 }
 
 const fn var(name: &'static str, kind: &'static str) -> Variable {
-    Variable {
-        name,
-        kind,
-        events: false,
-        allowed: &[],
-    }
+    Variable { name, kind, events: false, allowed: &[] }
 }
 
 const fn allowed(name: &'static str, values: &'static [&'static str]) -> Variable {
-    Variable {
-        name,
-        kind: "string",
-        events: false,
-        allowed: values,
-    }
+    Variable { name, kind: "string", events: false, allowed: values }
 }
 
 const fn evented(name: &'static str) -> Variable {
-    Variable {
-        name,
-        kind: "string",
-        events: true,
-        allowed: &[],
-    }
+    Variable { name, kind: "string", events: true, allowed: &[] }
 }
 
 /// An action: its name, and its arguments as (name, out, state variable)
@@ -150,10 +131,7 @@ fn scpd(actions: &[Action], variables: &[Variable]) -> String {
     xml.push_str("</actionList><serviceStateTable>");
     for v in variables {
         let events = if v.events { "yes" } else { "no" };
-        xml.push_str(&format!(
-            "<stateVariable sendEvents=\"{events}\"><name>{}</name><dataType>{}</dataType>",
-            v.name, v.kind
-        ));
+        xml.push_str(&format!("<stateVariable sendEvents=\"{events}\"><name>{}</name><dataType>{}</dataType>", v.name, v.kind));
         if !v.allowed.is_empty() {
             xml.push_str("<allowedValueList>");
             for value in v.allowed {
@@ -171,14 +149,7 @@ const INSTANCE: (&str, bool, &str) = ("InstanceID", false, "A_ARG_TYPE_InstanceI
 
 fn av_transport() -> String {
     let actions: &[Action] = &[
-        (
-            "SetAVTransportURI",
-            &[
-                INSTANCE,
-                ("CurrentURI", false, "AVTransportURI"),
-                ("CurrentURIMetaData", false, "AVTransportURIMetaData"),
-            ],
-        ),
+        ("SetAVTransportURI", &[INSTANCE, ("CurrentURI", false, "AVTransportURI"), ("CurrentURIMetaData", false, "AVTransportURIMetaData")]),
         (
             "GetMediaInfo",
             &[
@@ -196,12 +167,7 @@ fn av_transport() -> String {
         ),
         (
             "GetTransportInfo",
-            &[
-                INSTANCE,
-                ("CurrentTransportState", true, "TransportState"),
-                ("CurrentTransportStatus", true, "TransportStatus"),
-                ("CurrentSpeed", true, "TransportPlaySpeed"),
-            ],
+            &[INSTANCE, ("CurrentTransportState", true, "TransportState"), ("CurrentTransportStatus", true, "TransportStatus"), ("CurrentSpeed", true, "TransportPlaySpeed")],
         ),
         (
             "GetPositionInfo",
@@ -226,41 +192,15 @@ fn av_transport() -> String {
                 ("RecQualityModes", true, "PossibleRecordQualityModes"),
             ],
         ),
-        (
-            "GetTransportSettings",
-            &[
-                INSTANCE,
-                ("PlayMode", true, "CurrentPlayMode"),
-                ("RecQualityMode", true, "CurrentRecordQualityMode"),
-            ],
-        ),
-        (
-            "GetCurrentTransportActions",
-            &[INSTANCE, ("Actions", true, "CurrentTransportActions")],
-        ),
+        ("GetTransportSettings", &[INSTANCE, ("PlayMode", true, "CurrentPlayMode"), ("RecQualityMode", true, "CurrentRecordQualityMode")]),
+        ("GetCurrentTransportActions", &[INSTANCE, ("Actions", true, "CurrentTransportActions")]),
         ("Stop", &[INSTANCE]),
         ("Play", &[INSTANCE, ("Speed", false, "TransportPlaySpeed")]),
         ("Pause", &[INSTANCE]),
-        (
-            "Seek",
-            &[
-                INSTANCE,
-                ("Unit", false, "A_ARG_TYPE_SeekMode"),
-                ("Target", false, "A_ARG_TYPE_SeekTarget"),
-            ],
-        ),
+        ("Seek", &[INSTANCE, ("Unit", false, "A_ARG_TYPE_SeekMode"), ("Target", false, "A_ARG_TYPE_SeekTarget")]),
     ];
     let variables = [
-        allowed(
-            "TransportState",
-            &[
-                "STOPPED",
-                "PLAYING",
-                "PAUSED_PLAYBACK",
-                "TRANSITIONING",
-                "NO_MEDIA_PRESENT",
-            ],
-        ),
+        allowed("TransportState", &["STOPPED", "PLAYING", "PAUSED_PLAYBACK", "TRANSITIONING", "NO_MEDIA_PRESENT"]),
         allowed("TransportStatus", &["OK", "ERROR_OCCURRED"]),
         allowed("TransportPlaySpeed", &["1"]),
         allowed("PlaybackStorageMedium", &["NONE", "NETWORK"]),
@@ -305,17 +245,8 @@ fn rendering_control() -> String {
 
 fn connection_manager() -> String {
     let actions: &[Action] = &[
-        (
-            "GetProtocolInfo",
-            &[
-                ("Source", true, "SourceProtocolInfo"),
-                ("Sink", true, "SinkProtocolInfo"),
-            ],
-        ),
-        (
-            "GetCurrentConnectionIDs",
-            &[("ConnectionIDs", true, "CurrentConnectionIDs")],
-        ),
+        ("GetProtocolInfo", &[("Source", true, "SourceProtocolInfo"), ("Sink", true, "SinkProtocolInfo")]),
+        ("GetCurrentConnectionIDs", &[("ConnectionIDs", true, "CurrentConnectionIDs")]),
         (
             "GetCurrentConnectionInfo",
             &[
@@ -323,11 +254,7 @@ fn connection_manager() -> String {
                 ("RcsID", true, "A_ARG_TYPE_RcsID"),
                 ("AVTransportID", true, "A_ARG_TYPE_AVTransportID"),
                 ("ProtocolInfo", true, "A_ARG_TYPE_ProtocolInfo"),
-                (
-                    "PeerConnectionManager",
-                    true,
-                    "A_ARG_TYPE_ConnectionManager",
-                ),
+                ("PeerConnectionManager", true, "A_ARG_TYPE_ConnectionManager"),
                 ("PeerConnectionID", true, "A_ARG_TYPE_ConnectionID"),
                 ("Direction", true, "A_ARG_TYPE_Direction"),
                 ("Status", true, "A_ARG_TYPE_ConnectionStatus"),
@@ -338,16 +265,7 @@ fn connection_manager() -> String {
         evented("SourceProtocolInfo"),
         evented("SinkProtocolInfo"),
         evented("CurrentConnectionIDs"),
-        allowed(
-            "A_ARG_TYPE_ConnectionStatus",
-            &[
-                "OK",
-                "ContentFormatMismatch",
-                "InsufficientBandwidth",
-                "UnreliableChannel",
-                "Unknown",
-            ],
-        ),
+        allowed("A_ARG_TYPE_ConnectionStatus", &["OK", "ContentFormatMismatch", "InsufficientBandwidth", "UnreliableChannel", "Unknown"]),
         var("A_ARG_TYPE_ConnectionManager", "string"),
         allowed("A_ARG_TYPE_Direction", &["Input", "Output"]),
         var("A_ARG_TYPE_ProtocolInfo", "string"),

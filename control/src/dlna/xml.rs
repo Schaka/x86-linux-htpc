@@ -59,9 +59,7 @@ pub fn element_text(xml: &str, local_name: &str) -> Option<String> {
     let mut position = 0;
     while let Some(offset) = xml[position..].find('<') {
         let start = position + offset + 1;
-        let name_end = xml[start..]
-            .find(|c: char| c.is_whitespace() || c == '>' || c == '/')
-            .map(|e| start + e)?;
+        let name_end = xml[start..].find(|c: char| c.is_whitespace() || c == '>' || c == '/').map(|e| start + e)?;
         let full_name = &xml[start..name_end];
         let local = full_name.rsplit(':').next().unwrap_or(full_name);
         let tag_end = start + xml[start..].find('>')?;
@@ -76,10 +74,7 @@ pub fn element_text(xml: &str, local_name: &str) -> Option<String> {
         let end = position + xml[position..].find(&close)?;
         let content = &xml[position..end];
         let trimmed = content.trim();
-        if let Some(cdata) = trimmed
-            .strip_prefix("<![CDATA[")
-            .and_then(|c| c.strip_suffix("]]>"))
-        {
+        if let Some(cdata) = trimmed.strip_prefix("<![CDATA[").and_then(|c| c.strip_suffix("]]>")) {
             return Some(cdata.to_string());
         }
         return Some(unescape(content));
@@ -104,17 +99,11 @@ mod tests {
             <InstanceID>0</InstanceID><CurrentURI>http://h/a?b=1&amp;c=2</CurrentURI>
             <CurrentURIMetaData>&lt;DIDL-Lite&gt;&lt;dc:title&gt;Film&lt;/dc:title&gt;&lt;/DIDL-Lite&gt;</CurrentURIMetaData>
             <Empty/></u:SetAVTransportURI></s:Body></s:Envelope>"#;
-        assert_eq!(
-            element_text(body, "CurrentURI").as_deref(),
-            Some("http://h/a?b=1&c=2")
-        );
+        assert_eq!(element_text(body, "CurrentURI").as_deref(), Some("http://h/a?b=1&c=2"));
         let metadata = element_text(body, "CurrentURIMetaData").unwrap();
         assert_eq!(element_text(&metadata, "title").as_deref(), Some("Film"));
         assert_eq!(element_text(body, "Empty").as_deref(), Some(""));
         assert_eq!(element_text(body, "Missing"), None);
-        assert_eq!(
-            element_text("<a><![CDATA[x<y]]></a>", "a").as_deref(),
-            Some("x<y")
-        );
+        assert_eq!(element_text("<a><![CDATA[x<y]]></a>", "a").as_deref(), Some("x<y"));
     }
 }

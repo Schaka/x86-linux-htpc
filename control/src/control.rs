@@ -130,10 +130,7 @@ impl Controller {
     /// this service take the whole screen, so they are in front of the
     /// shim and VacuumTube.
     async fn read_players(&self) -> Status {
-        let running = Running {
-            youtube: youtube::running().await,
-            kodi: kodi::running().await,
-        };
+        let running = Running { youtube: youtube::running().await, kodi: kodi::running().await };
         let mut found = None;
         if running.kodi {
             found = kodi::status().await.unwrap_or_else(log_no_status);
@@ -147,10 +144,7 @@ impl Controller {
         if found.is_none() && running.youtube {
             found = self.youtube.status().await.unwrap_or_else(log_no_status);
         }
-        Status {
-            running,
-            ..found.unwrap_or_default()
-        }
+        Status { running, ..found.unwrap_or_default() }
     }
 
     /// Makes the poll read the players at once.
@@ -194,9 +188,7 @@ impl Controller {
 
     pub async fn play_youtube(&self, video_id: &str, start: Option<f64>) -> Result<()> {
         if !youtube::valid_video_id(video_id) {
-            return Err(Error::bad_request(format!(
-                "{video_id} is not a YouTube video ID."
-            )));
+            return Err(Error::bad_request(format!("{video_id} is not a YouTube video ID.")));
         }
         let _guard = self.starting.lock().await;
         self.make_room(Source::Youtube).await?;
@@ -208,26 +200,16 @@ impl Controller {
 
     /// Plays a Jellyfin item. Without `start`, `resume` starts at the
     /// resume position of the Jellyfin user of the player.
-    pub async fn play_jellyfin(
-        &self,
-        item_id: &str,
-        start: Option<f64>,
-        resume: bool,
-        player: JellyfinPlayer,
-    ) -> Result<()> {
+    pub async fn play_jellyfin(&self, item_id: &str, start: Option<f64>, resume: bool, player: JellyfinPlayer) -> Result<()> {
         if !jellyfin::valid_item_id(item_id) {
-            return Err(Error::bad_request(format!(
-                "{item_id} is not a Jellyfin item ID."
-            )));
+            return Err(Error::bad_request(format!("{item_id} is not a Jellyfin item ID.")));
         }
         let _guard = self.starting.lock().await;
         let start = match (start, resume, player) {
             (Some(start), _, _) => Some(start),
             (None, false, _) => None,
             (None, true, JellyfinPlayer::Shim) => self.jellyfin.resume_position(item_id).await?,
-            (None, true, JellyfinPlayer::Kodi) => {
-                self.jellyfin.kodi_resume_position(item_id).await?
-            }
+            (None, true, JellyfinPlayer::Kodi) => self.jellyfin.kodi_resume_position(item_id).await?,
         };
         self.make_room(player.source()).await?;
         match player {
@@ -246,12 +228,7 @@ impl Controller {
             return Ok(());
         }
         apps::launch(&self.config, KODI_ENTRY, &[]).await?;
-        let ready = wait_until(KODI_START_TIMEOUT, || async {
-            kodi::call("JSONRPC.Ping", serde_json::json!({}))
-                .await
-                .is_ok()
-        })
-        .await;
+        let ready = wait_until(KODI_START_TIMEOUT, || async { kodi::call("JSONRPC.Ping", serde_json::json!({})).await.is_ok() }).await;
         if !ready {
             return Err(Error::player("Kodi did not start in time."));
         }
@@ -264,42 +241,28 @@ impl Controller {
     /// other addresses in mpv. `audio` says that the address is audio, for
     /// example by the class of a DLNA item. The extension of the address
     /// also decides it.
-    pub async fn play_url(
-        &self,
-        address: &str,
-        title: Option<&str>,
-        audio: bool,
-    ) -> Result<Source> {
-        let url = Url::parse(address)
-            .map_err(|_| Error::bad_request(format!("{address} is not an address.")))?;
+    pub async fn play_url(&self, address: &str, title: Option<&str>, audio: bool) -> Result<Source> {
+        let url = Url::parse(address).map_err(|_| Error::bad_request(format!("{address} is not an address.")))?;
         if !URL_SCHEMES.contains(&url.scheme()) {
-            return Err(Error::bad_request(format!(
-                "The scheme {} is not allowed.",
-                url.scheme()
-            )));
+            return Err(Error::bad_request(format!("The scheme {} is not allowed.", url.scheme())));
         }
         if let Some(video_id) = youtube::video_id_from_url(&url) {
-            self.play_youtube(&video_id, youtube::start_from_url(&url))
-                .await?;
+            self.play_youtube(&video_id, youtube::start_from_url(&url)).await?;
             return Ok(Source::Youtube);
         }
         if let Some(item_id) = self.jellyfin.item_id_from_url(&url) {
-            self.play_jellyfin(&item_id, None, false, JellyfinPlayer::Shim)
-                .await?;
+            self.play_jellyfin(&item_id, None, false, JellyfinPlayer::Shim).await?;
             return Ok(Source::Jellyfin);
         }
         let _guard = self.starting.lock().await;
         self.make_room(Source::Url).await?;
-        self.mpv
-            .play(address, title, MediaKind::of(&url, audio))
-            .await?;
+        self.mpv.play(address, title, MediaKind::of(&url, audio)).await?;
         self.changed();
         Ok(Source::Url)
     }
 
     pub async fn launch_app(&self, id: &str) -> Result<App> {
-        let app = apps::find(&self.config, id)
-            .ok_or_else(|| Error::not_found(format!("No app has the name {id}.")))?;
+        let app = apps::find(&self.config, id).ok_or_else(|| Error::not_found(format!("No app has the name {id}.")))?;
         let _guard = self.starting.lock().await;
         let keep = match app.desktop_id.as_str() {
             YOUTUBE_ENTRY => Source::Youtube,
@@ -342,9 +305,7 @@ impl Controller {
 
     pub async fn seek(&self, position: f64) -> Result<()> {
         if !position.is_finite() || position < 0.0 {
-            return Err(Error::bad_request(
-                "The position must be 0 or more seconds.",
-            ));
+            return Err(Error::bad_request("The position must be 0 or more seconds."));
         }
         match self.refresh_now().await.source {
             Source::Idle => return Err(Error::nothing_plays()),
@@ -373,15 +334,11 @@ impl Controller {
 
     pub async fn wake_tv(&self) -> Result<()> {
         if !Path::new(WAKE).exists() {
-            return Err(Error::not_installed(
-                "The component network-wake is not installed.",
-            ));
+            return Err(Error::not_installed("The component network-wake is not installed."));
         }
         let status = tokio::process::Command::new(WAKE).status().await?;
         if !status.success() {
-            return Err(Error::player(
-                "The Wake-on-LAN sender failed. Read WAKE_ON_LAN_MACS in htpc.conf.",
-            ));
+            return Err(Error::player("The Wake-on-LAN sender failed. Read WAKE_ON_LAN_MACS in htpc.conf."));
         }
         Ok(())
     }

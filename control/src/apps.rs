@@ -41,10 +41,7 @@ fn application_dirs(home: &Path) -> Vec<PathBuf> {
 }
 
 fn find_entry(home: &Path, desktop_id: &str) -> Option<PathBuf> {
-    application_dirs(home)
-        .into_iter()
-        .map(|d| d.join(desktop_id))
-        .find(|p| p.is_file())
+    application_dirs(home).into_iter().map(|d| d.join(desktop_id)).find(|p| p.is_file())
 }
 
 /// The keys of the group [Desktop Entry]
@@ -73,29 +70,17 @@ pub fn app_id(desktop_id: &str) -> String {
         YOUTUBE_ENTRY => "youtube".into(),
         KODI_ENTRY => "kodi".into(),
         JELLYFIN_ENTRY => "jellyfin".into(),
-        _ => stem
-            .strip_prefix(ANDROID_PREFIX)
-            .or(stem.strip_prefix("htpc-"))
-            .unwrap_or(stem)
-            .to_string(),
+        _ => stem.strip_prefix(ANDROID_PREFIX).or(stem.strip_prefix("htpc-")).unwrap_or(stem).to_string(),
     }
 }
 
 pub fn list(config: &Config) -> Vec<App> {
-    let desktop_ids = if config.home_screen_apps.is_empty() {
-        default_desktop_ids(&config.home)
-    } else {
-        config.home_screen_apps.clone()
-    };
+    let desktop_ids = if config.home_screen_apps.is_empty() { default_desktop_ids(&config.home) } else { config.home_screen_apps.clone() };
     desktop_ids
         .into_iter()
         .filter_map(|desktop_id| {
             let keys = read_entry(&find_entry(&config.home, &desktop_id)?)?;
-            Some(App {
-                id: app_id(&desktop_id),
-                name: entry_value(&keys, "Name").unwrap_or_else(|| desktop_id.clone()),
-                desktop_id,
-            })
+            Some(App { id: app_id(&desktop_id), name: entry_value(&keys, "Name").unwrap_or_else(|| desktop_id.clone()), desktop_id })
         })
         .collect()
 }
@@ -110,33 +95,22 @@ fn default_desktop_ids(home: &Path) -> Vec<String> {
         .filter(|name| name.starts_with(ANDROID_PREFIX) && name.ends_with(".desktop"))
         .collect();
     android.sort();
-    [JELLYFIN_ENTRY, YOUTUBE_ENTRY, KODI_ENTRY]
-        .into_iter()
-        .map(String::from)
-        .chain(android)
-        .collect()
+    [JELLYFIN_ENTRY, YOUTUBE_ENTRY, KODI_ENTRY].into_iter().map(String::from).chain(android).collect()
 }
 
 pub fn find(config: &Config, id: &str) -> Option<App> {
-    list(config)
-        .into_iter()
-        .find(|a| a.id == id || a.desktop_id == id)
+    list(config).into_iter().find(|a| a.id == id || a.desktop_id == id)
 }
 
 /// Starts a desktop entry. The files take the place of the field codes
 /// %f, %F, %u and %U.
 pub async fn launch(config: &Config, desktop_id: &str, files: &[String]) -> Result<()> {
-    let path = find_entry(&config.home, desktop_id)
-        .ok_or_else(|| Error::not_installed(format!("The app {desktop_id} is not installed.")))?;
-    let keys = read_entry(&path)
-        .ok_or_else(|| Error::not_installed(format!("Cannot read {}.", path.display())))?;
-    let exec = entry_value(&keys, "Exec")
-        .ok_or_else(|| Error::not_installed(format!("{desktop_id} has no Exec line.")))?;
+    let path = find_entry(&config.home, desktop_id).ok_or_else(|| Error::not_installed(format!("The app {desktop_id} is not installed.")))?;
+    let keys = read_entry(&path).ok_or_else(|| Error::not_installed(format!("Cannot read {}.", path.display())))?;
+    let exec = entry_value(&keys, "Exec").ok_or_else(|| Error::not_installed(format!("{desktop_id} has no Exec line.")))?;
     let argv = expand_exec(&exec, files);
     if argv.is_empty() {
-        return Err(Error::not_installed(format!(
-            "{desktop_id} has an empty Exec line."
-        )));
+        return Err(Error::not_installed(format!("{desktop_id} has an empty Exec line.")));
     }
     run_detached(&format!("app-htpc-control-{}", app_id(desktop_id)), &argv).await
 }
@@ -146,21 +120,10 @@ pub async fn launch(config: &Config, desktop_id: &str, files: &[String]) -> Resu
 /// this service.
 pub async fn run_detached(unit_prefix: &str, argv: &[String]) -> Result<()> {
     static STARTS: AtomicU64 = AtomicU64::new(0);
-    let unit = format!(
-        "{unit_prefix}-{}-{}",
-        std::process::id(),
-        STARTS.fetch_add(1, Ordering::Relaxed)
-    );
-    let output = Command::new("systemd-run")
-        .args(["--user", "--collect", "--quiet", "--unit", &unit, "--"])
-        .args(argv)
-        .output()
-        .await?;
+    let unit = format!("{unit_prefix}-{}-{}", std::process::id(), STARTS.fetch_add(1, Ordering::Relaxed));
+    let output = Command::new("systemd-run").args(["--user", "--collect", "--quiet", "--unit", &unit, "--"]).args(argv).output().await?;
     if !output.status.success() {
-        return Err(Error::player(format!(
-            "systemd-run failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        )));
+        return Err(Error::player(format!("systemd-run failed: {}", String::from_utf8_lossy(&output.stderr).trim())));
     }
     tracing::info!("started {}", argv.join(" "));
     Ok(())
@@ -222,22 +185,10 @@ mod tests {
     #[test]
     fn expands_exec_lines() {
         let files = vec!["https://www.youtube.com/watch?v=x".to_string()];
-        assert_eq!(
-            expand_exec("/usr/bin/app %U", &files),
-            vec!["/usr/bin/app", "https://www.youtube.com/watch?v=x"]
-        );
-        assert_eq!(
-            expand_exec("app --name \"two words\" %i", &[]),
-            vec!["app", "--name", "two words"]
-        );
-        assert_eq!(
-            expand_exec("app \"\" --x=100%% %f", &[]),
-            vec!["app", "", "--x=100%"]
-        );
-        assert_eq!(
-            expand_exec("android-app com.example", &[]),
-            vec!["android-app", "com.example"]
-        );
+        assert_eq!(expand_exec("/usr/bin/app %U", &files), vec!["/usr/bin/app", "https://www.youtube.com/watch?v=x"]);
+        assert_eq!(expand_exec("app --name \"two words\" %i", &[]), vec!["app", "--name", "two words"]);
+        assert_eq!(expand_exec("app \"\" --x=100%% %f", &[]), vec!["app", "", "--x=100%"]);
+        assert_eq!(expand_exec("android-app com.example", &[]), vec!["android-app", "com.example"]);
     }
 
     #[test]

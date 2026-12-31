@@ -19,10 +19,7 @@ pub struct Identity {
 impl Identity {
     /// The identity in the description of a DIAL device
     pub fn from_description(xml: &str) -> Option<Identity> {
-        Identity::checked(Identity {
-            name: element_text(xml, "friendlyName")?,
-            udn: element_text(xml, "UDN")?,
-        })
+        Identity::checked(Identity { name: element_text(xml, "friendlyName")?, udn: element_text(xml, "UDN")? })
     }
 
     /// The identity in a saved file. A file with wrong content gives None.
@@ -49,19 +46,11 @@ mod tests {
     use super::*;
 
     fn identity() -> Identity {
-        Identity {
-            name: "Host (VacuumTube)".into(),
-            udn: "uuid:1f9b969a-9cb0-41aa-9c40-4a452310f544".into(),
-        }
+        Identity { name: "Host (VacuumTube)".into(), udn: "uuid:1f9b969a-9cb0-41aa-9c40-4a452310f544".into() }
     }
 
     fn temporary_file(name: &str) -> std::path::PathBuf {
-        std::env::temp_dir()
-            .join(format!(
-                "htpc-control-identity-{name}-{}",
-                std::process::id()
-            ))
-            .join("state/dial-identity.json")
+        std::env::temp_dir().join(format!("htpc-control-identity-{name}-{}", std::process::id())).join("state/dial-identity.json")
     }
 
     #[test]
@@ -77,11 +66,7 @@ mod tests {
         let file = temporary_file("wrong");
         assert_eq!(Identity::load(&file), None);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        for content in [
-            "not json",
-            r#"{"name":"A","udn":"no uuid"}"#,
-            r#"{"name":"","udn":"uuid:x"}"#,
-        ] {
+        for content in ["not json", r#"{"name":"A","udn":"no uuid"}"#, r#"{"name":"","udn":"uuid:x"}"#] {
             std::fs::write(&file, content).unwrap();
             assert_eq!(Identity::load(&file), None, "{content}");
         }

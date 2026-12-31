@@ -18,8 +18,5 @@ const PORT_CHECK_TIMEOUT: Duration = Duration::from_millis(300);
 
 /// True when a program listens on this port of localhost
 async fn port_open(port: u16) -> bool {
-    matches!(
-        tokio::time::timeout(PORT_CHECK_TIMEOUT, TcpStream::connect(("127.0.0.1", port))).await,
-        Ok(Ok(_))
-    )
+    matches!(tokio::time::timeout(PORT_CHECK_TIMEOUT, TcpStream::connect(("127.0.0.1", port))).await, Ok(Ok(_)))
 }

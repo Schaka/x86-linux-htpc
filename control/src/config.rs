@@ -65,10 +65,7 @@ impl Config {
             dlna: get("CONTROL_DLNA") != "no",
             dial: get("CONTROL_DIAL") != "no",
             name,
-            home_screen_apps: get("HOME_SCREEN_APPS")
-                .split_whitespace()
-                .map(String::from)
-                .collect(),
+            home_screen_apps: get("HOME_SCREEN_APPS").split_whitespace().map(String::from).collect(),
             jellyfin_mpv: match get("JELLYFIN_MPV") {
                 "cb1" => MpvBuild::Cb1,
                 _ => MpvBuild::System,
@@ -116,10 +113,7 @@ fn env_path(name: &str) -> Option<PathBuf> {
 }
 
 fn host_name() -> Option<String> {
-    std::fs::read_to_string("/proc/sys/kernel/hostname")
-        .ok()
-        .map(|name| name.trim().to_string())
-        .filter(|name| !name.is_empty())
+    std::fs::read_to_string("/proc/sys/kernel/hostname").ok().map(|name| name.trim().to_string()).filter(|name| !name.is_empty())
 }
 
 #[cfg(test)]
@@ -137,9 +131,7 @@ mod tests {
 
     #[test]
     fn reads_the_values() {
-        let config = Config::from_values(&parse(
-            "CONTROL_NAME=Living room\nCONTROL_API_PORT=9000\nCONTROL_DLNA=no\nCONTROL_DIAL=no\nJELLYFIN_MPV=cb1\n",
-        ));
+        let config = Config::from_values(&parse("CONTROL_NAME=Living room\nCONTROL_API_PORT=9000\nCONTROL_DLNA=no\nCONTROL_DIAL=no\nJELLYFIN_MPV=cb1\n"));
         assert_eq!(config.name, "Living room");
         assert_eq!(config.port, 9000);
         assert!(!config.dlna);

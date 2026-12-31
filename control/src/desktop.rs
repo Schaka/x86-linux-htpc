@@ -33,20 +33,10 @@ pub async fn minimize_windows(runtime_dir: &Path) {
     let script_path = path.display().to_string();
     let loaded = kwin_scripting(&["loadScript", "ss", &script_path, SCRIPT_NAME]).await;
     // busctl prints the answer as its type and value, for example "i 3".
-    let script_id = loaded
-        .as_deref()
-        .and_then(|answer| answer.split_whitespace().nth(1))
-        .filter(|id| id.chars().all(|c| c.is_ascii_digit()));
+    let script_id = loaded.as_deref().and_then(|answer| answer.split_whitespace().nth(1)).filter(|id| id.chars().all(|c| c.is_ascii_digit()));
     if let Some(script_id) = script_id {
         let object = format!("/Scripting/Script{script_id}");
-        busctl(&[
-            "call",
-            "org.kde.KWin",
-            &object,
-            "org.kde.kwin.Script",
-            "run",
-        ])
-        .await;
+        busctl(&["call", "org.kde.KWin", &object, "org.kde.kwin.Script", "run"]).await;
         tokio::time::sleep(SCRIPT_RUN_TIME).await;
     }
     unload_script().await;
@@ -55,11 +45,7 @@ pub async fn minimize_windows(runtime_dir: &Path) {
 
 /// Ends a Flatpak app with all its processes.
 pub async fn kill_flatpak(app_id: &str) {
-    match Command::new("flatpak")
-        .args(["kill", app_id])
-        .status()
-        .await
-    {
+    match Command::new("flatpak").args(["kill", app_id]).status().await {
         Ok(status) if status.success() => {}
         Ok(status) => tracing::warn!("flatpak kill {app_id} failed: {status}"),
         Err(error) => tracing::warn!("cannot run flatpak: {error}"),
@@ -72,23 +58,13 @@ async fn unload_script() {
 
 /// Calls a method of the scripting interface of KWin.
 async fn kwin_scripting(method_and_arguments: &[&str]) -> Option<String> {
-    let mut args = vec![
-        "call",
-        "org.kde.KWin",
-        "/Scripting",
-        "org.kde.kwin.Scripting",
-    ];
+    let mut args = vec!["call", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting"];
     args.extend_from_slice(method_and_arguments);
     busctl(&args).await
 }
 
 /// Runs busctl on the session bus and returns its output.
 async fn busctl(args: &[&str]) -> Option<String> {
-    let output = Command::new("busctl")
-        .arg("--user")
-        .args(args)
-        .output()
-        .await
-        .ok()?;
+    let output = Command::new("busctl").arg("--user").args(args).output().await.ok()?;
     Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }

@@ -46,11 +46,7 @@ async fn fake_vacuumtube_with(refuse_launches: usize, running: bool) -> FakeVacu
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let launches = Arc::new(Mutex::new(Vec::new()));
-    let state = FakeState {
-        base: base.clone(),
-        launches: launches.clone(),
-        refuse: Arc::new(Mutex::new(refuse_launches)),
-    };
+    let state = FakeState { base: base.clone(), launches: launches.clone(), refuse: Arc::new(Mutex::new(refuse_launches)) };
     let router = Router::new()
         .route(
             "/",
@@ -70,25 +66,16 @@ async fn fake_vacuumtube_with(refuse_launches: usize, running: bool) -> FakeVacu
                     state.base
                 ))
             })
-            .post(
-                |State(state): State<FakeState>, headers: HeaderMap, body: Bytes| async move {
-                    let mut refuse = state.refuse.lock().unwrap();
-                    if *refuse > 0 {
-                        *refuse -= 1;
-                        return StatusCode::NOT_FOUND;
-                    }
-                    let content_type = headers
-                        .get(header::CONTENT_TYPE)
-                        .and_then(|value| value.to_str().ok())
-                        .map(String::from);
-                    state
-                        .launches
-                        .lock()
-                        .unwrap()
-                        .push((content_type, String::from_utf8_lossy(&body).into()));
-                    StatusCode::CREATED
-                },
-            ),
+            .post(|State(state): State<FakeState>, headers: HeaderMap, body: Bytes| async move {
+                let mut refuse = state.refuse.lock().unwrap();
+                if *refuse > 0 {
+                    *refuse -= 1;
+                    return StatusCode::NOT_FOUND;
+                }
+                let content_type = headers.get(header::CONTENT_TYPE).and_then(|value| value.to_str().ok()).map(String::from);
+                state.launches.lock().unwrap().push((content_type, String::from_utf8_lossy(&body).into()));
+                StatusCode::CREATED
+            }),
         )
         .with_state(state);
     tokio::spawn(async move { axum::serve(listener, router).await });
@@ -110,12 +97,7 @@ async fn fake_vacuumtube_with(refuse_launches: usize, running: bool) -> FakeVacu
             let _ = responder.send_to(answer.as_bytes(), peer).await;
         }
     });
-    FakeVacuumTube {
-        search,
-        base,
-        launches,
-        running,
-    }
+    FakeVacuumTube { search, base, launches, running }
 }
 
 /// The address of a search that nobody answers: VacuumTube is closed
@@ -128,8 +110,7 @@ async fn silent_search_address() -> SocketAddr {
 }
 
 fn test_home(name: &str) -> PathBuf {
-    let home =
-        std::env::temp_dir().join(format!("htpc-control-dial-{name}-{}", std::process::id()));
+    let home = std::env::temp_dir().join(format!("htpc-control-dial-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&home).unwrap();
     home
@@ -160,18 +141,10 @@ async fn the_description_has_the_identity_and_the_address_of_the_apps() {
     let home = test_home("description");
     let dial = test_dial(&home, silent_search_address().await);
     let server = serve(&dial).await;
-    let answer = reqwest::get(format!("{server}/dial/device.xml"))
-        .await
-        .unwrap();
-    assert_eq!(
-        answer.headers()["application-url"],
-        format!("{server}/dial/apps/")
-    );
+    let answer = reqwest::get(format!("{server}/dial/device.xml")).await.unwrap();
+    assert_eq!(answer.headers()["application-url"], format!("{server}/dial/apps/"));
     let text = answer.text().await.unwrap();
-    assert_eq!(
-        element_text(&text, "friendlyName").as_deref(),
-        Some("Test HTPC (VacuumTube)")
-    );
+    assert_eq!(element_text(&text, "friendlyName").as_deref(), Some("Test HTPC (VacuumTube)"));
     assert!(element_text(&text, "UDN").unwrap().starts_with("uuid:"));
     let _ = std::fs::remove_dir_all(home);
 }
@@ -181,12 +154,7 @@ async fn the_app_is_stopped_while_vacuumtube_is_closed() {
     let home = test_home("stopped");
     let dial = test_dial(&home, silent_search_address().await);
     let server = serve(&dial).await;
-    let text = reqwest::get(format!("{server}/dial/apps/YouTube"))
-        .await
-        .unwrap()
-        .text()
-        .await
-        .unwrap();
+    let text = reqwest::get(format!("{server}/dial/apps/YouTube")).await.unwrap().text().await.unwrap();
     assert_eq!(element_text(&text, "state").as_deref(), Some("stopped"));
     let _ = std::fs::remove_dir_all(home);
 }
@@ -197,23 +165,12 @@ async fn the_app_name_has_no_case_and_other_apps_do_not_exist() {
     let dial = test_dial(&home, silent_search_address().await);
     let server = serve(&dial).await;
     for name in ["YouTube", "youtube", "YOUTUBE"] {
-        let status = reqwest::get(format!("{server}/dial/apps/{name}"))
-            .await
-            .unwrap()
-            .status();
+        let status = reqwest::get(format!("{server}/dial/apps/{name}")).await.unwrap().status();
         assert_eq!(status, StatusCode::OK, "{name}");
     }
-    let status = reqwest::get(format!("{server}/dial/apps/Netflix"))
-        .await
-        .unwrap()
-        .status();
+    let status = reqwest::get(format!("{server}/dial/apps/Netflix")).await.unwrap().status();
     assert_eq!(status, StatusCode::NOT_FOUND);
-    let status = reqwest::Client::new()
-        .post(format!("{server}/dial/apps/Netflix"))
-        .send()
-        .await
-        .unwrap()
-        .status();
+    let status = reqwest::Client::new().post(format!("{server}/dial/apps/Netflix")).send().await.unwrap().status();
     assert_eq!(status, StatusCode::NOT_FOUND);
     let _ = std::fs::remove_dir_all(home);
 }
@@ -224,18 +181,10 @@ async fn the_state_comes_from_vacuumtube_with_the_address_of_this_service() {
     let fake = fake_vacuumtube(0).await;
     let dial = test_dial(&home, fake.search);
     let server = serve(&dial).await;
-    let text = reqwest::get(format!("{server}/dial/apps/YouTube"))
-        .await
-        .unwrap()
-        .text()
-        .await
-        .unwrap();
+    let text = reqwest::get(format!("{server}/dial/apps/YouTube")).await.unwrap().text().await.unwrap();
     assert_eq!(element_text(&text, "state").as_deref(), Some("running"));
     // A phone must not learn the port of VacuumTube. It changes at each start.
-    assert!(
-        text.contains(&format!("{server}/dial/apps/YouTube/run")),
-        "{text}"
-    );
+    assert!(text.contains(&format!("{server}/dial/apps/YouTube/run")), "{text}");
     assert!(!text.contains(&fake.base), "{text}");
     let _ = std::fs::remove_dir_all(home);
 }
@@ -254,18 +203,9 @@ async fn a_launch_goes_on_to_the_running_vacuumtube_unchanged() {
         .await
         .unwrap();
     assert_eq!(answer.status(), StatusCode::CREATED);
-    assert_eq!(
-        answer.headers()["location"],
-        format!("{server}/dial/apps/YouTube/run")
-    );
+    assert_eq!(answer.headers()["location"], format!("{server}/dial/apps/YouTube/run"));
     let launches = fake.launches.lock().unwrap().clone();
-    assert_eq!(
-        launches,
-        vec![(
-            Some("text/plain; charset=utf-8".to_string()),
-            "pairingCode=1234&theme=cl&v=abc".to_string()
-        )]
-    );
+    assert_eq!(launches, vec![(Some("text/plain; charset=utf-8".to_string()), "pairingCode=1234&theme=cl&v=abc".to_string())]);
     let _ = std::fs::remove_dir_all(home);
 }
 
@@ -276,9 +216,7 @@ async fn the_launch_waits_until_the_app_page_of_vacuumtube_is_ready() {
     let dial = test_dial(&home, fake.search);
     let mut headers = HeaderMap::new();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain"));
-    let status = dial
-        .forward_until_taken(&headers, Bytes::from("pairingCode=1"))
-        .await;
+    let status = dial.forward_until_taken(&headers, Bytes::from("pairingCode=1")).await;
     assert_eq!(status, Some(StatusCode::CREATED));
     // The two refused requests are not in the record.
     assert_eq!(fake.launches.lock().unwrap().len(), 1);
@@ -293,13 +231,9 @@ async fn the_service_learns_and_keeps_the_identity_of_vacuumtube() {
     assert_ne!(dial.identity().udn, FAKE_UDN);
     assert!(dial.find_vacuumtube().await.is_some());
     let learned = dial.identity();
-    assert_eq!(
-        (learned.name.as_str(), learned.udn.as_str()),
-        (FAKE_NAME, FAKE_UDN)
-    );
+    assert_eq!((learned.name.as_str(), learned.udn.as_str()), (FAKE_NAME, FAKE_UDN));
     // The next start of the service reads the saved file.
-    let file = std::fs::read_to_string(home.join(".local/state/x86-linux-htpc/dial-identity.json"))
-        .unwrap();
+    let file = std::fs::read_to_string(home.join(".local/state/x86-linux-htpc/dial-identity.json")).unwrap();
     let saved: serde_json::Value = serde_json::from_str(&file).unwrap();
     assert_eq!(saved["udn"], FAKE_UDN);
     assert_eq!(saved["name"], FAKE_NAME);
@@ -317,13 +251,7 @@ async fn the_service_learns_the_identity_when_vacuumtube_starts() {
     // VacuumTube is closed: the service keeps its own identity.
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_ne!(dial.identity().udn, FAKE_UDN);
-    dial.controller.publish_status(Status {
-        running: Running {
-            youtube: true,
-            kodi: false,
-        },
-        ..Status::default()
-    });
+    dial.controller.publish_status(Status { running: Running { youtube: true, kodi: false }, ..Status::default() });
     for _ in 0..50 {
         if dial.identity().udn == FAKE_UDN {
             break;
@@ -342,10 +270,7 @@ struct FakePhone {
 
 impl FakePhone {
     async fn new(ssdp: SocketAddr) -> FakePhone {
-        FakePhone {
-            socket: UdpSocket::bind("127.0.0.1:0").await.unwrap(),
-            ssdp,
-        }
+        FakePhone { socket: UdpSocket::bind("127.0.0.1:0").await.unwrap(), ssdp }
     }
 
     /// The answer of the service to a DIAL search, or None if it stays silent
@@ -354,15 +279,9 @@ impl FakePhone {
             "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\n\
              MX: 1\r\nST: {DIAL_TARGET}\r\nUSER-AGENT: Phone/1.0\r\n\r\n"
         );
-        self.socket
-            .send_to(search.as_bytes(), self.ssdp)
-            .await
-            .unwrap();
+        self.socket.send_to(search.as_bytes(), self.ssdp).await.unwrap();
         let mut buffer = [0u8; 2048];
-        let (length, _) = tokio::time::timeout(wait, self.socket.recv_from(&mut buffer))
-            .await
-            .ok()?
-            .ok()?;
+        let (length, _) = tokio::time::timeout(wait, self.socket.recv_from(&mut buffer)).await.ok()?.ok()?;
         Some(String::from_utf8_lossy(&buffer[..length]).into())
     }
 }
@@ -370,8 +289,7 @@ impl FakePhone {
 fn header_of(answer: &str, name: &str) -> Option<String> {
     answer.split("\r\n").find_map(|line| {
         let (key, value) = line.split_once(':')?;
-        key.eq_ignore_ascii_case(name)
-            .then(|| value.trim().to_string())
+        key.eq_ignore_ascii_case(name).then(|| value.trim().to_string())
     })
 }
 
@@ -407,77 +325,33 @@ async fn a_phone_starts_youtube_on_the_closed_htpc() {
     let server = format!("http://127.0.0.1:{port}");
 
     // 1. The phone searches and gets the answer of the service.
-    let answer = phone
-        .search(Duration::from_secs(3))
-        .await
-        .expect("an answer");
-    assert_eq!(
-        header_of(&answer, "LOCATION"),
-        Some(format!("{server}/dial/device.xml"))
-    );
+    let answer = phone.search(Duration::from_secs(3)).await.expect("an answer");
+    assert_eq!(header_of(&answer, "LOCATION"), Some(format!("{server}/dial/device.xml")));
     let usn = header_of(&answer, "USN").unwrap();
     let own_udn = usn.split("::").next().unwrap().to_string();
 
     // 2. It reads the description, and the name of the app is stopped.
-    let description = http
-        .get(format!("{server}/dial/device.xml"))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(
-        description.headers()["application-url"],
-        format!("{server}/dial/apps/")
-    );
+    let description = http.get(format!("{server}/dial/device.xml")).send().await.unwrap();
+    assert_eq!(description.headers()["application-url"], format!("{server}/dial/apps/"));
     let text = description.text().await.unwrap();
-    assert_eq!(
-        element_text(&text, "UDN").as_deref(),
-        Some(own_udn.as_str())
-    );
-    let state = http
-        .get(format!("{server}/dial/apps/YouTube"))
-        .header("Origin", "package:com.google.android.youtube")
-        .send()
-        .await
-        .unwrap()
-        .text()
-        .await
-        .unwrap();
+    assert_eq!(element_text(&text, "UDN").as_deref(), Some(own_udn.as_str()));
+    let state = http.get(format!("{server}/dial/apps/YouTube")).header("Origin", "package:com.google.android.youtube").send().await.unwrap().text().await.unwrap();
     assert_eq!(element_text(&state, "state").as_deref(), Some("stopped"));
 
     // 3. The phone starts the app. The answer comes at once, before
     // VacuumTube is up.
     let started = std::time::Instant::now();
-    let launch = http
-        .post(format!("{server}/dial/apps/YouTube"))
-        .header("Content-Type", "text/plain; charset=utf-8")
-        .body("pairingCode=abcd-1234&theme=cl")
-        .send()
-        .await
-        .unwrap();
+    let launch = http.post(format!("{server}/dial/apps/YouTube")).header("Content-Type", "text/plain; charset=utf-8").body("pairingCode=abcd-1234&theme=cl").send().await.unwrap();
     assert_eq!(launch.status(), StatusCode::CREATED);
     // The answer includes the search for a running VacuumTube, but it
     // does not wait for the start.
-    assert!(
-        started.elapsed() < Duration::from_millis(1800),
-        "the answer waited for VacuumTube"
-    );
+    assert!(started.elapsed() < Duration::from_millis(1800), "the answer waited for VacuumTube");
     assert!(!fake.running.load(Ordering::Relaxed));
 
     // 4. The next state request waits for VacuumTube, and the answer is
     // "running". A "stopped" now would make the phone give up.
-    let state = http
-        .get(format!("{server}/dial/apps/YouTube"))
-        .send()
-        .await
-        .unwrap()
-        .text()
-        .await
-        .unwrap();
-    assert_eq!(
-        element_text(&state, "state").as_deref(),
-        Some("running"),
-        "{state}"
-    );
+    let state = http.get(format!("{server}/dial/apps/YouTube")).send().await.unwrap().text().await.unwrap();
+    assert_eq!(element_text(&state, "state").as_deref(), Some("running"), "{state}");
     assert!(!state.contains(&fake.base));
 
     // 5. VacuumTube takes the data of the phone, without a change.
@@ -487,13 +361,7 @@ async fn a_phone_starts_youtube_on_the_closed_htpc() {
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    assert_eq!(
-        fake.launches.lock().unwrap().clone(),
-        vec![(
-            Some("text/plain; charset=utf-8".to_string()),
-            "pairingCode=abcd-1234&theme=cl".to_string()
-        )]
-    );
+    assert_eq!(fake.launches.lock().unwrap().clone(), vec![(Some("text/plain; charset=utf-8".to_string()), "pairingCode=abcd-1234&theme=cl".to_string())]);
 
     // 6. While VacuumTube runs, it answers the searches, and the service
     // stays silent. The phone sees one device.
@@ -503,26 +371,10 @@ async fn a_phone_starts_youtube_on_the_closed_htpc() {
     // VacuumTube closes, the service answers with it.
     assert_eq!(dial.identity().udn, FAKE_UDN);
     fake.running.store(false, Ordering::Relaxed);
-    let answer = phone
-        .search(Duration::from_secs(3))
-        .await
-        .expect("an answer");
-    assert_eq!(
-        header_of(&answer, "USN"),
-        Some(format!("{FAKE_UDN}::{DIAL_TARGET}"))
-    );
-    let text = http
-        .get(format!("{server}/dial/device.xml"))
-        .send()
-        .await
-        .unwrap()
-        .text()
-        .await
-        .unwrap();
+    let answer = phone.search(Duration::from_secs(3)).await.expect("an answer");
+    assert_eq!(header_of(&answer, "USN"), Some(format!("{FAKE_UDN}::{DIAL_TARGET}")));
+    let text = http.get(format!("{server}/dial/device.xml")).send().await.unwrap().text().await.unwrap();
     assert_eq!(element_text(&text, "UDN").as_deref(), Some(FAKE_UDN));
-    assert_eq!(
-        element_text(&text, "friendlyName").as_deref(),
-        Some(FAKE_NAME)
-    );
+    assert_eq!(element_text(&text, "friendlyName").as_deref(), Some(FAKE_NAME));
     let _ = std::fs::remove_dir_all(home);
 }

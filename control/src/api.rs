@@ -63,11 +63,7 @@ pub fn router(controller: Arc<Controller>) -> Router {
         .route("/playback/seek", post(seek))
         .route("/home", post(home))
         .route("/tv/wake", post(wake_tv));
-    Router::new()
-        .route("/health", get(health))
-        .route("/openapi.json", get(openapi_json))
-        .nest("/api/v1", api)
-        .with_state(controller)
+    Router::new().route("/health", get(health)).route("/openapi.json", get(openapi_json)).nest("/api/v1", api).with_state(controller)
 }
 
 /// The answer of the API to a failed request
@@ -91,10 +87,7 @@ fn status_code(kind: ErrorKind) -> StatusCode {
 
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
-        let body = ErrorBody {
-            error: self.kind.code().to_string(),
-            message: self.message,
-        };
+        let body = ErrorBody { error: self.kind.code().to_string(), message: self.message };
         (status_code(self.kind), Json(body)).into_response()
     }
 }
@@ -118,10 +111,7 @@ pub struct Health {
 #[utoipa::path(get, path = "/health", tag = "device",
     responses((status = 200, body = Health)))]
 async fn health() -> Json<Health> {
-    Json(Health {
-        status: "ok".into(),
-        version: env!("CARGO_PKG_VERSION").into(),
-    })
+    Json(Health { status: "ok".into(), version: env!("CARGO_PKG_VERSION").into() })
 }
 
 /// The media that plays, its player and its position. The service reads
@@ -144,10 +134,7 @@ async fn list_apps(State(controller): SharedController) -> Json<Vec<App>> {
 #[utoipa::path(post, path = "/api/v1/apps/{id}/launch", tag = "apps",
     params(("id" = String, Path, description = "The id of the app, for example youtube, kodi, jellyfin or s0undtv")),
     responses((status = 200, body = App), (status = 404, body = ErrorBody), (status = 503, body = ErrorBody)))]
-async fn launch_app(
-    State(controller): SharedController,
-    Path(id): Path<String>,
-) -> Result<Json<App>> {
+async fn launch_app(State(controller): SharedController, Path(id): Path<String>) -> Result<Json<App>> {
     controller.launch_app(&id).await.map(Json)
 }
 
@@ -170,16 +157,12 @@ pub struct YoutubeRequest {
 /// Plays a YouTube video in VacuumTube.
 #[utoipa::path(post, path = "/api/v1/play/youtube", tag = "play", request_body = YoutubeRequest,
     responses((status = 202, body = Started), (status = 400, body = ErrorBody), (status = 503, body = ErrorBody)))]
-async fn play_youtube(
-    State(controller): SharedController,
-    Json(request): Json<YoutubeRequest>,
-) -> Result<(StatusCode, Json<Started>)> {
+async fn play_youtube(State(controller): SharedController, Json(request): Json<YoutubeRequest>) -> Result<(StatusCode, Json<Started>)> {
     let video_id = match (request.video_id, request.url) {
         (Some(id), _) => id,
-        (None, Some(url)) => reqwest::Url::parse(&url)
-            .ok()
-            .and_then(|url| youtube::video_id_from_url(&url))
-            .ok_or_else(|| Error::bad_request(format!("{url} is not a YouTube video address.")))?,
+        (None, Some(url)) => {
+            reqwest::Url::parse(&url).ok().and_then(|url| youtube::video_id_from_url(&url)).ok_or_else(|| Error::bad_request(format!("{url} is not a YouTube video address.")))?
+        }
         (None, None) => return Err(Error::bad_request("Give video_id or url.")),
     };
     controller.play_youtube(&video_id, request.start).await?;
@@ -208,18 +191,8 @@ pub struct JellyfinRequest {
 #[utoipa::path(post, path = "/api/v1/play/jellyfin", tag = "play", request_body = JellyfinRequest,
     responses((status = 202, body = Started), (status = 400, body = ErrorBody), (status = 404, body = ErrorBody),
               (status = 503, body = ErrorBody)))]
-async fn play_jellyfin(
-    State(controller): SharedController,
-    Json(request): Json<JellyfinRequest>,
-) -> Result<(StatusCode, Json<Started>)> {
-    controller
-        .play_jellyfin(
-            &request.item_id,
-            request.start,
-            request.resume,
-            request.player,
-        )
-        .await?;
+async fn play_jellyfin(State(controller): SharedController, Json(request): Json<JellyfinRequest>) -> Result<(StatusCode, Json<Started>)> {
+    controller.play_jellyfin(&request.item_id, request.start, request.resume, request.player).await?;
     Ok(accepted(request.player.source()))
 }
 
@@ -239,13 +212,8 @@ pub struct UrlRequest {
 /// Plays a media address in the player that fits it.
 #[utoipa::path(post, path = "/api/v1/play/url", tag = "play", request_body = UrlRequest,
     responses((status = 202, body = Started), (status = 400, body = ErrorBody)))]
-async fn play_url(
-    State(controller): SharedController,
-    Json(request): Json<UrlRequest>,
-) -> Result<(StatusCode, Json<Started>)> {
-    let source = controller
-        .play_url(&request.url, request.title.as_deref(), request.audio)
-        .await?;
+async fn play_url(State(controller): SharedController, Json(request): Json<UrlRequest>) -> Result<(StatusCode, Json<Started>)> {
+    let source = controller.play_url(&request.url, request.title.as_deref(), request.audio).await?;
     Ok(accepted(source))
 }
 
@@ -290,10 +258,7 @@ pub struct SeekRequest {
 /// Goes to a position in the media.
 #[utoipa::path(post, path = "/api/v1/playback/seek", tag = "playback", request_body = SeekRequest,
     responses((status = 204), (status = 400, body = ErrorBody), (status = 409, body = ErrorBody)))]
-async fn seek(
-    State(controller): SharedController,
-    Json(request): Json<SeekRequest>,
-) -> Result<StatusCode> {
+async fn seek(State(controller): SharedController, Json(request): Json<SeekRequest>) -> Result<StatusCode> {
     controller.seek(request.position).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -322,8 +287,7 @@ mod tests {
         let plain: UrlRequest = serde_json::from_str(r#"{"url": "http://h/a"}"#).unwrap();
         assert!(!plain.audio);
         assert_eq!(plain.title, None);
-        let audio: UrlRequest =
-            serde_json::from_str(r#"{"url": "http://h/a", "title": "T", "audio": true}"#).unwrap();
+        let audio: UrlRequest = serde_json::from_str(r#"{"url": "http://h/a", "title": "T", "audio": true}"#).unwrap();
         assert!(audio.audio);
         assert_eq!(audio.title.as_deref(), Some("T"));
     }

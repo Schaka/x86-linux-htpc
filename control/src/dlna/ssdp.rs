@@ -69,30 +69,16 @@ impl Ssdp {
         socket.set_multicast_ttl_v4(2)?;
         socket.set_nonblocking(true)?;
         let socket = UdpSocket::from_std(socket.into())?;
-        let boot_id = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs() % (1 << 31))
-            .unwrap_or(1);
-        Ok(Ssdp {
-            dlna,
-            http_port,
-            socket,
-            boot_id,
-        })
+        let boot_id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() % (1 << 31)).unwrap_or(1);
+        Ok(Ssdp { dlna, http_port, socket, boot_id })
     }
 
     /// The notification types: the root device, the UDN, the device type
     /// and the service types, each with its unique service name (USN)
     fn targets(&self) -> Vec<(String, String)> {
         let udn = &self.dlna.udn;
-        let mut targets = vec![
-            (
-                "upnp:rootdevice".to_string(),
-                format!("{udn}::upnp:rootdevice"),
-            ),
-            (udn.clone(), udn.clone()),
-            (DEVICE_TYPE.to_string(), format!("{udn}::{DEVICE_TYPE}")),
-        ];
+        let mut targets =
+            vec![("upnp:rootdevice".to_string(), format!("{udn}::upnp:rootdevice")), (udn.clone(), udn.clone()), (DEVICE_TYPE.to_string(), format!("{udn}::{DEVICE_TYPE}"))];
         targets.extend(Service::ALL.iter().map(|service| {
             let urn = service.urn();
             (urn.to_string(), format!("{udn}::{urn}"))
@@ -166,20 +152,11 @@ impl Ssdp {
             return;
         };
         for (target, usn) in self.targets() {
-            let mut message = format!(
-                "NOTIFY * HTTP/1.1\r\nHOST: {GROUP}:{PORT}\r\nNT: {target}\r\nNTS: {}\r\nUSN: {usn}\r\n",
-                kind.nts()
-            );
+            let mut message = format!("NOTIFY * HTTP/1.1\r\nHOST: {GROUP}:{PORT}\r\nNT: {target}\r\nNTS: {}\r\nUSN: {usn}\r\n", kind.nts());
             if kind == Announcement::Alive {
-                message.push_str(&format!(
-                    "CACHE-CONTROL: max-age={MAX_AGE}\r\nLOCATION: {location}\r\nSERVER: {}\r\n",
-                    Self::server_header()
-                ));
+                message.push_str(&format!("CACHE-CONTROL: max-age={MAX_AGE}\r\nLOCATION: {location}\r\nSERVER: {}\r\n", Self::server_header()));
             }
-            message.push_str(&format!(
-                "BOOTID.UPNP.ORG: {}\r\nCONFIGID.UPNP.ORG: 1\r\n\r\n",
-                self.boot_id
-            ));
+            message.push_str(&format!("BOOTID.UPNP.ORG: {}\r\nCONFIGID.UPNP.ORG: 1\r\n\r\n", self.boot_id));
             let _ = self.socket.send_to(message.as_bytes(), group).await;
         }
     }
@@ -218,11 +195,7 @@ pub fn parse_search(text: &str) -> Option<Search> {
             _ => {}
         }
     }
-    discover.then_some(Search {
-        target: target?,
-        max_delay_seconds: delay,
-        user_agent,
-    })
+    discover.then_some(Search { target: target?, max_delay_seconds: delay, user_agent })
 }
 
 #[cfg(test)]
@@ -240,27 +213,14 @@ mod tests {
     #[test]
     fn parses_the_user_agent_of_a_search() {
         let search = "M-SEARCH * HTTP/1.1\r\nMAN: \"ssdp:discover\"\r\nST: ssdp:all\r\nUSER-AGENT: Phone/1.0\r\n\r\n";
-        assert_eq!(
-            parse_search(search).and_then(|s| s.user_agent).as_deref(),
-            Some("Phone/1.0")
-        );
+        assert_eq!(parse_search(search).and_then(|s| s.user_agent).as_deref(), Some("Phone/1.0"));
     }
 
     #[test]
     fn parses_searches() {
         let search = "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: ssdp:all\r\n\r\n";
-        assert_eq!(
-            parse_search(search),
-            Some(Search {
-                target: "ssdp:all".into(),
-                max_delay_seconds: 2,
-                user_agent: None
-            })
-        );
+        assert_eq!(parse_search(search), Some(Search { target: "ssdp:all".into(), max_delay_seconds: 2, user_agent: None }));
         assert_eq!(parse_search("NOTIFY * HTTP/1.1\r\nNT: x\r\n\r\n"), None);
-        assert_eq!(
-            parse_search("M-SEARCH * HTTP/1.1\r\nST: ssdp:all\r\n\r\n"),
-            None
-        );
+        assert_eq!(parse_search("M-SEARCH * HTTP/1.1\r\nST: ssdp:all\r\n\r\n"), None);
     }
 }

@@ -24,15 +24,11 @@ pub async fn running() -> bool {
 }
 
 pub async fn call(method: &str, params: Value) -> Result<Value> {
-    tokio::time::timeout(TIMEOUT, call_without_timeout(method, params))
-        .await
-        .map_err(|_| Error::player("Kodi did not answer in time."))?
+    tokio::time::timeout(TIMEOUT, call_without_timeout(method, params)).await.map_err(|_| Error::player("Kodi did not answer in time."))?
 }
 
 async fn call_without_timeout(method: &str, params: Value) -> Result<Value> {
-    let mut stream = TcpStream::connect(("127.0.0.1", PORT))
-        .await
-        .map_err(|_| Error::offline("Kodi does not run."))?;
+    let mut stream = TcpStream::connect(("127.0.0.1", PORT)).await.map_err(|_| Error::offline("Kodi does not run."))?;
     let request = json!({"jsonrpc": "2.0", "id": REQUEST_ID, "method": method, "params": params});
     stream.write_all(request.to_string().as_bytes()).await?;
     let mut buffer = Vec::new();
@@ -62,10 +58,7 @@ async fn call_without_timeout(method: &str, params: Value) -> Result<Value> {
 
 async fn active_player() -> Result<Option<i64>> {
     let players = call("Player.GetActivePlayers", json!({})).await?;
-    Ok(players
-        .as_array()
-        .and_then(|players| players.first())
-        .and_then(|player| player["playerid"].as_i64()))
+    Ok(players.as_array().and_then(|players| players.first()).and_then(|player| player["playerid"].as_i64()))
 }
 
 async fn required_player() -> Result<i64> {
@@ -77,25 +70,11 @@ pub async fn status() -> Result<Option<Status>> {
     let Some(player) = active_player().await? else {
         return Ok(None);
     };
-    let properties = call(
-        "Player.GetProperties",
-        json!({"playerid": player, "properties": ["time", "totaltime", "speed"]}),
-    )
-    .await?;
-    let item = call(
-        "Player.GetItem",
-        json!({"playerid": player, "properties": ["title", "showtitle", "season", "episode", "file"]}),
-    )
-    .await?;
+    let properties = call("Player.GetProperties", json!({"playerid": player, "properties": ["time", "totaltime", "speed"]})).await?;
+    let item = call("Player.GetItem", json!({"playerid": player, "properties": ["title", "showtitle", "season", "episode", "file"]})).await?;
     let item = &item["item"];
-    let title = non_empty(&item["title"])
-        .or_else(|| item["label"].as_str())
-        .map(String::from);
-    let state = if properties["speed"].as_f64() == Some(0.0) {
-        PlayState::Paused
-    } else {
-        PlayState::Playing
-    };
+    let title = non_empty(&item["title"]).or_else(|| item["label"].as_str()).map(String::from);
+    let state = if properties["speed"].as_f64() == Some(0.0) { PlayState::Paused } else { PlayState::Playing };
     Ok(Some(Status {
         source: Source::Kodi,
         state,
@@ -114,11 +93,7 @@ pub async fn open(file: &str) -> Result<()> {
 
 pub async fn set_paused(paused: bool) -> Result<()> {
     let player = required_player().await?;
-    call(
-        "Player.PlayPause",
-        json!({"playerid": player, "play": !paused}),
-    )
-    .await?;
+    call("Player.PlayPause", json!({"playerid": player, "play": !paused})).await?;
     Ok(())
 }
 
@@ -130,11 +105,7 @@ pub async fn stop() -> Result<()> {
 
 pub async fn seek(position: f64) -> Result<()> {
     let player = required_player().await?;
-    call(
-        "Player.Seek",
-        json!({"playerid": player, "value": {"time": kodi_time(position)}}),
-    )
-    .await?;
+    call("Player.Seek", json!({"playerid": player, "value": {"time": kodi_time(position)}})).await?;
     Ok(())
 }
 
@@ -150,10 +121,7 @@ pub async fn quit() -> Result<()> {
 pub fn jellyfin_addon_file(item_id: &str, start: Option<f64>) -> String {
     let id = item_id.replace('-', "");
     match start.filter(|start| *start >= 1.0) {
-        Some(start) => format!(
-            "plugin://plugin.video.jellyfin/?mode=play&id={id}&timestamp={}",
-            start as u64
-        ),
+        Some(start) => format!("plugin://plugin.video.jellyfin/?mode=play&id={id}&timestamp={}", start as u64),
         None => format!("plugin://plugin.video.jellyfin/?mode=play&id={id}"),
     }
 }
@@ -167,9 +135,7 @@ fn non_empty(value: &Value) -> Option<&str> {
 fn episode_line(item: &Value) -> Option<String> {
     let show = non_empty(&item["showtitle"])?;
     match (item["season"].as_i64(), item["episode"].as_i64()) {
-        (Some(season), Some(episode)) if season >= 0 && episode >= 0 => {
-            Some(format!("{show}, S{season} E{episode}"))
-        }
+        (Some(season), Some(episode)) if season >= 0 && episode >= 0 => Some(format!("{show}, S{season} E{episode}")),
         _ => Some(show.to_string()),
     }
 }
@@ -177,12 +143,7 @@ fn episode_line(item: &Value) -> Option<String> {
 /// The seconds of a Kodi time object
 fn seconds(time: &Value) -> Option<f64> {
     let part = |key: &str| time[key].as_f64().unwrap_or(0.0);
-    time.is_object().then(|| {
-        part("hours") * 3600.0
-            + part("minutes") * 60.0
-            + part("seconds")
-            + part("milliseconds") / 1000.0
-    })
+    time.is_object().then(|| part("hours") * 3600.0 + part("minutes") * 60.0 + part("seconds") + part("milliseconds") / 1000.0)
 }
 
 /// A Kodi time object for a position in seconds
@@ -204,24 +165,15 @@ mod tests {
     #[test]
     fn converts_times() {
         let time = kodi_time(3725.25);
-        assert_eq!(
-            time,
-            json!({"hours": 1, "minutes": 2, "seconds": 5, "milliseconds": 250})
-        );
+        assert_eq!(time, json!({"hours": 1, "minutes": 2, "seconds": 5, "milliseconds": 250}));
         assert_eq!(seconds(&time), Some(3725.25));
         assert_eq!(seconds(&Value::Null), None);
     }
 
     #[test]
     fn writes_addon_files() {
-        assert_eq!(
-            jellyfin_addon_file("0123-abcd", Some(90.7)),
-            "plugin://plugin.video.jellyfin/?mode=play&id=0123abcd&timestamp=90"
-        );
-        assert_eq!(
-            jellyfin_addon_file("0123abcd", Some(0.5)),
-            "plugin://plugin.video.jellyfin/?mode=play&id=0123abcd"
-        );
+        assert_eq!(jellyfin_addon_file("0123-abcd", Some(90.7)), "plugin://plugin.video.jellyfin/?mode=play&id=0123abcd&timestamp=90");
+        assert_eq!(jellyfin_addon_file("0123abcd", Some(0.5)), "plugin://plugin.video.jellyfin/?mode=play&id=0123abcd");
     }
 
     #[test]

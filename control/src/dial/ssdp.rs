@@ -43,9 +43,7 @@ pub async fn search_vacuumtube(address: SocketAddr) -> Option<String> {
     socket.send_to(search.as_bytes(), address).await.ok()?;
     let mut buffer = [0u8; 2048];
     let deadline = Instant::now() + SEARCH_TIME;
-    while let Ok(Ok((length, _))) =
-        tokio::time::timeout_at(deadline, socket.recv_from(&mut buffer)).await
-    {
+    while let Ok(Ok((length, _))) = tokio::time::timeout_at(deadline, socket.recv_from(&mut buffer)).await {
         if let Some(base) = vacuumtube_base(&String::from_utf8_lossy(&buffer[..length])) {
             return Some(base);
         }
@@ -92,11 +90,7 @@ impl DialSsdp {
 
     /// Listens on the address. With `multicast`, it also joins the SSDP
     /// group. The tests listen on a local address without the group.
-    pub(super) fn bind_to(
-        dial: Arc<Dial>,
-        address: SocketAddr,
-        multicast: bool,
-    ) -> std::io::Result<DialSsdp> {
+    pub(super) fn bind_to(dial: Arc<Dial>, address: SocketAddr, multicast: bool) -> std::io::Result<DialSsdp> {
         let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
         socket.set_reuse_address(true)?;
         // The DLNA renderer and VacuumTube listen on the same port.
@@ -106,10 +100,7 @@ impl DialSsdp {
             socket.join_multicast_v4(&GROUP, &Ipv4Addr::UNSPECIFIED)?;
         }
         socket.set_nonblocking(true)?;
-        Ok(DialSsdp {
-            dial,
-            socket: UdpSocket::from_std(socket.into())?,
-        })
+        Ok(DialSsdp { dial, socket: UdpSocket::from_std(socket.into())? })
     }
 
     pub async fn run(self: Arc<Self>) {
@@ -171,17 +162,10 @@ pub fn send_goodbye(udn: &str) {
         return;
     };
     let _ = socket.set_multicast_ttl_v4(2);
-    for (target, usn) in [
-        (DIAL_TARGET.to_string(), format!("{udn}::{DIAL_TARGET}")),
-        (udn.to_string(), udn.to_string()),
-        (
-            "upnp:rootdevice".to_string(),
-            format!("{udn}::upnp:rootdevice"),
-        ),
-    ] {
-        let message = format!(
-            "NOTIFY * HTTP/1.1\r\nHOST: {GROUP}:{SSDP_PORT}\r\nNT: {target}\r\nNTS: ssdp:byebye\r\nUSN: {usn}\r\n\r\n"
-        );
+    for (target, usn) in
+        [(DIAL_TARGET.to_string(), format!("{udn}::{DIAL_TARGET}")), (udn.to_string(), udn.to_string()), ("upnp:rootdevice".to_string(), format!("{udn}::upnp:rootdevice"))]
+    {
+        let message = format!("NOTIFY * HTTP/1.1\r\nHOST: {GROUP}:{SSDP_PORT}\r\nNT: {target}\r\nNTS: ssdp:byebye\r\nUSN: {usn}\r\n\r\n");
         let _ = socket.send_to(message.as_bytes(), group_address());
     }
 }
@@ -201,11 +185,7 @@ mod tests {
     use super::*;
 
     fn search(target: &str, user_agent: Option<&str>) -> Search {
-        Search {
-            target: target.into(),
-            max_delay_seconds: 1,
-            user_agent: user_agent.map(String::from),
-        }
+        Search { target: target.into(), max_delay_seconds: 1, user_agent: user_agent.map(String::from) }
     }
 
     #[test]
@@ -213,10 +193,7 @@ mod tests {
         let answer = "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\n\
             LOCATION: http://192.0.2.7:38947/\r\nSERVER: linux/7.3 UPnP/1.0 VacuumTube/2.0.1\r\n\
             ST: urn:dial-multiscreen-org:service:dial:1\r\n\r\n";
-        assert_eq!(
-            vacuumtube_base(answer).as_deref(),
-            Some("http://192.0.2.7:38947")
-        );
+        assert_eq!(vacuumtube_base(answer).as_deref(), Some("http://192.0.2.7:38947"));
     }
 
     #[test]
@@ -231,15 +208,9 @@ mod tests {
         assert!(is_phone_search(&search(DIAL_TARGET, None)));
         assert!(is_phone_search(&search(DIAL_TARGET, Some("Phone/1.0"))));
         // The search of the service itself must not start another search.
-        assert!(!is_phone_search(&search(
-            DIAL_TARGET,
-            Some(OWN_SEARCH_AGENT)
-        )));
+        assert!(!is_phone_search(&search(DIAL_TARGET, Some(OWN_SEARCH_AGENT))));
         assert!(!is_phone_search(&search("ssdp:all", None)));
-        assert!(!is_phone_search(&search(
-            "urn:schemas-upnp-org:device:MediaRenderer:1",
-            None
-        )));
+        assert!(!is_phone_search(&search("urn:schemas-upnp-org:device:MediaRenderer:1", None)));
     }
 
     #[test]

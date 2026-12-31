@@ -37,9 +37,7 @@ const HANDOVER_TIMEOUT: Duration = Duration::from_secs(3);
 const HANDOVER_TIMEOUT: Duration = Duration::from_millis(300);
 /// File extensions of audio files. A DLNA control point also says it with
 /// the class of the item, but a plain address has only the extension.
-const AUDIO_EXTENSIONS: [&str; 11] = [
-    "mp3", "flac", "m4a", "aac", "ogg", "oga", "opus", "wav", "wma", "aiff", "alac",
-];
+const AUDIO_EXTENSIONS: [&str; 11] = ["mp3", "flac", "m4a", "aac", "ogg", "oga", "opus", "wav", "wma", "aiff", "alac"];
 
 /// What an address is: a video with its picture, or audio without one
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,25 +51,18 @@ impl MediaKind {
     /// that the address is audio, for example by the class of a DLNA item.
     /// Otherwise the extension of the file decides.
     pub fn of(url: &Url, audio_hint: bool) -> MediaKind {
-        if audio_hint || is_audio_address(url) {
-            MediaKind::Audio
-        } else {
-            MediaKind::Video
-        }
+        if audio_hint || is_audio_address(url) { MediaKind::Audio } else { MediaKind::Video }
     }
 }
 
 /// Whether the path of the address ends in the extension of an audio file
 fn is_audio_address(url: &Url) -> bool {
-    url.path()
-        .rsplit_once('.')
-        .is_some_and(|(_, extension)| AUDIO_EXTENSIONS.contains(&extension.to_lowercase().as_str()))
+    url.path().rsplit_once('.').is_some_and(|(_, extension)| AUDIO_EXTENSIONS.contains(&extension.to_lowercase().as_str()))
 }
 
 /// Starts a program with these arguments, detached from this service. The
 /// tests replace it, so they start no program.
-pub type Spawner =
-    Arc<dyn Fn(Vec<String>) -> Pin<Box<dyn Future<Output = Result<()>> + Send>> + Send + Sync>;
+pub type Spawner = Arc<dyn Fn(Vec<String>) -> Pin<Box<dyn Future<Output = Result<()>> + Send>> + Send + Sync>;
 
 fn systemd_spawner() -> Spawner {
     Arc::new(|argv| Box::pin(async move { run_detached("htpc-control-mpv", &argv).await }))
@@ -86,11 +77,7 @@ pub struct Mpv {
 
 impl Mpv {
     pub fn new(config: &Config) -> Mpv {
-        let program = if config.jellyfin_mpv == MpvBuild::Cb1 && Path::new(CB1_MPV).exists() {
-            CB1_MPV
-        } else {
-            "mpv"
-        };
+        let program = if config.jellyfin_mpv == MpvBuild::Cb1 && Path::new(CB1_MPV).exists() { CB1_MPV } else { "mpv" };
         Mpv {
             socket: config.runtime_dir.join("htpc-control-mpv.sock"),
             program: program.into(),
@@ -102,24 +89,17 @@ impl Mpv {
     /// An mpv that starts its programs with the spawner. The tests use it.
     #[cfg(test)]
     pub fn with_spawner(config: &Config, spawner: Spawner) -> Mpv {
-        Mpv {
-            spawner,
-            ..Mpv::new(config)
-        }
+        Mpv { spawner, ..Mpv::new(config) }
     }
 
     async fn command(&self, command: Value) -> Result<Value> {
-        tokio::time::timeout(TIMEOUT, self.command_without_timeout(command))
-            .await
-            .map_err(|_| Error::player("mpv did not answer in time."))?
+        tokio::time::timeout(TIMEOUT, self.command_without_timeout(command)).await.map_err(|_| Error::player("mpv did not answer in time."))?
     }
 
     /// One connection for each command. mpv also sends events on the
     /// connection, so the reader skips all lines without the request ID.
     async fn command_without_timeout(&self, command: Value) -> Result<Value> {
-        let stream = UnixStream::connect(&self.socket)
-            .await
-            .map_err(|_| Error::nothing_plays())?;
+        let stream = UnixStream::connect(&self.socket).await.map_err(|_| Error::nothing_plays())?;
         let (reader, mut writer) = stream.into_split();
         let request = json!({"command": command, "request_id": REQUEST_ID});
         writer.write_all(format!("{request}\n").as_bytes()).await?;
@@ -132,10 +112,7 @@ impl Mpv {
                 continue;
             }
             if answer["error"] != "success" {
-                return Err(Error::player(format!(
-                    "mpv refused the command: {}",
-                    answer["error"]
-                )));
+                return Err(Error::player(format!("mpv refused the command: {}", answer["error"])));
             }
             return Ok(answer["data"].clone());
         }
@@ -147,9 +124,7 @@ impl Mpv {
     }
 
     async fn text_property(&self, name: &str) -> Option<String> {
-        self.property(name)
-            .await
-            .and_then(|value| value.as_str().map(String::from))
+        self.property(name).await.and_then(|value| value.as_str().map(String::from))
     }
 
     async fn number_property(&self, name: &str) -> Option<f64> {
@@ -161,8 +136,7 @@ impl Mpv {
     }
 
     async fn set_property(&self, name: &str, value: impl Into<Value>) -> Result<()> {
-        self.command(json!(["set_property", name, value.into()]))
-            .await?;
+        self.command(json!(["set_property", name, value.into()])).await?;
         Ok(())
     }
 
@@ -194,8 +168,7 @@ impl Mpv {
         if self.running().await {
             // An empty title gives the title back to mpv, so the title of
             // the last address does not stay.
-            self.set_property("force-media-title", title.unwrap_or_default())
-                .await?;
+            self.set_property("force-media-title", title.unwrap_or_default()).await?;
             self.command(json!(["loadfile", url, "replace"])).await?;
             return Ok(());
         }
@@ -206,18 +179,9 @@ impl Mpv {
         let mut argv = if kind == MediaKind::Audio {
             // The mpv of the distribution without the configuration of the
             // shim: no VT switch, no TV wake, and the default PipeWire sink.
-            vec![
-                "mpv".to_string(),
-                "--no-config".into(),
-                "--no-video".into(),
-                "--audio-display=no".into(),
-            ]
+            vec!["mpv".to_string(), "--no-config".into(), "--no-video".into(), "--audio-display=no".into()]
         } else {
-            vec![
-                self.program.clone(),
-                format!("--config-dir={}", self.config_dir.display()),
-                "--fullscreen".into(),
-            ]
+            vec![self.program.clone(), format!("--config-dir={}", self.config_dir.display()), "--fullscreen".into()]
         };
         argv.push(format!("--input-ipc-server={}", self.socket.display()));
         if let Some(title) = title {
@@ -279,10 +243,7 @@ mod tests {
 
     /// The same, for an mpv with the option `vid`. "no" is an mpv without
     /// picture.
-    fn fake_mpv_with_video(
-        socket: PathBuf,
-        vid: Option<&'static str>,
-    ) -> tokio::sync::mpsc::UnboundedReceiver<Value> {
+    fn fake_mpv_with_video(socket: PathBuf, vid: Option<&'static str>) -> tokio::sync::mpsc::UnboundedReceiver<Value> {
         let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
         let listener = UnixListener::bind(&socket).unwrap();
         tokio::spawn(async move {
@@ -306,35 +267,24 @@ mod tests {
                     (Some("options/vid"), Some(vid)) => json!(vid),
                     _ => json!(1),
                 };
-                let answer =
-                    json!({"request_id": request["request_id"], "error": "success", "data": data});
-                let _ = writer
-                    .write_all(format!("{{\"event\":\"idle\"}}\n{answer}\n").as_bytes())
-                    .await;
+                let answer = json!({"request_id": request["request_id"], "error": "success", "data": data});
+                let _ = writer.write_all(format!("{{\"event\":\"idle\"}}\n{answer}\n").as_bytes()).await;
             }
         });
         receiver
     }
 
     fn test_mpv(name: &str) -> Mpv {
-        let dir =
-            std::env::temp_dir().join(format!("htpc-control-mpv-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("htpc-control-mpv-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        Mpv {
-            socket: dir.join("mpv.sock"),
-            program: "mpv".into(),
-            config_dir: dir,
-            spawner: Arc::new(|_| Box::pin(async { Ok(()) })),
-        }
+        Mpv { socket: dir.join("mpv.sock"), program: "mpv".into(), config_dir: dir, spawner: Arc::new(|_| Box::pin(async { Ok(()) })) }
     }
 
     async fn commands_of_play(name: &str, title: Option<&str>) -> Vec<Value> {
         let mpv = test_mpv(name);
         let mut commands = fake_mpv(mpv.socket.clone());
-        mpv.play("http://h/b.mkv", title, MediaKind::Video)
-            .await
-            .unwrap();
+        mpv.play("http://h/b.mkv", title, MediaKind::Video).await.unwrap();
         let mut sent = Vec::new();
         while let Ok(command) = commands.try_recv() {
             sent.push(command);
@@ -361,23 +311,12 @@ mod tests {
     #[tokio::test]
     async fn clears_the_title_of_the_last_address() {
         let sent = commands_of_play("no-title", None).await;
-        assert_eq!(
-            sent.last().unwrap(),
-            &json!(["loadfile", "http://h/b.mkv", "replace"])
-        );
-        assert_eq!(
-            sent[sent.len() - 2],
-            json!(["set_property", "force-media-title", ""])
-        );
+        assert_eq!(sent.last().unwrap(), &json!(["loadfile", "http://h/b.mkv", "replace"]));
+        assert_eq!(sent[sent.len() - 2], json!(["set_property", "force-media-title", ""]));
     }
 
     /// The commands that play sends to a running mpv with this option `vid`
-    async fn commands_of_play_while_running(
-        name: &str,
-        vid: &'static str,
-        url: &str,
-        kind: MediaKind,
-    ) -> Vec<Value> {
+    async fn commands_of_play_while_running(name: &str, vid: &'static str, url: &str, kind: MediaKind) -> Vec<Value> {
         let mpv = test_mpv(name);
         let mut commands = fake_mpv_with_video(mpv.socket.clone(), Some(vid));
         // The fake mpv keeps answering after "quit", so the start gives up
@@ -393,42 +332,26 @@ mod tests {
 
     #[tokio::test]
     async fn an_audio_address_goes_to_the_running_audio_mpv() {
-        let sent =
-            commands_of_play_while_running("audio-audio", "no", "http://h/b.mp3", MediaKind::Audio)
-                .await;
+        let sent = commands_of_play_while_running("audio-audio", "no", "http://h/b.mp3", MediaKind::Audio).await;
         assert!(sent.contains(&json!(["loadfile", "http://h/b.mp3", "replace"])));
         assert!(!sent.contains(&json!(["quit"])));
     }
 
     #[tokio::test]
     async fn a_video_address_ends_the_running_audio_mpv() {
-        let sent =
-            commands_of_play_while_running("audio-video", "no", "http://h/b.mkv", MediaKind::Video)
-                .await;
+        let sent = commands_of_play_while_running("audio-video", "no", "http://h/b.mkv", MediaKind::Video).await;
         assert!(sent.contains(&json!(["quit"])));
     }
 
     #[tokio::test]
     async fn an_audio_address_ends_the_running_video_mpv() {
-        let sent = commands_of_play_while_running(
-            "video-audio",
-            "auto",
-            "http://h/b.mp3",
-            MediaKind::Audio,
-        )
-        .await;
+        let sent = commands_of_play_while_running("video-audio", "auto", "http://h/b.mp3", MediaKind::Audio).await;
         assert!(sent.contains(&json!(["quit"])));
     }
 
     #[tokio::test]
     async fn a_video_address_goes_to_the_running_video_mpv() {
-        let sent = commands_of_play_while_running(
-            "video-video",
-            "auto",
-            "http://h/b.mkv",
-            MediaKind::Video,
-        )
-        .await;
+        let sent = commands_of_play_while_running("video-video", "auto", "http://h/b.mkv", MediaKind::Video).await;
         assert!(sent.contains(&json!(["loadfile", "http://h/b.mkv", "replace"])));
         assert!(!sent.contains(&json!(["quit"])));
     }
@@ -467,10 +390,7 @@ mod tests {
         let mpv = test_mpv("none");
         assert!(!mpv.running().await);
         assert!(mpv.status().await.is_none());
-        assert_eq!(
-            mpv.quit().await.unwrap_err().kind,
-            crate::error::ErrorKind::NothingPlays
-        );
+        assert_eq!(mpv.quit().await.unwrap_err().kind, crate::error::ErrorKind::NothingPlays);
         let _ = std::fs::remove_dir_all(&mpv.config_dir);
     }
 }
