@@ -8,8 +8,8 @@
 
 use std::time::Duration;
 
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -37,14 +37,14 @@ struct ActivePlayer {
     playerid: i64,
 }
 
-/// A time of the player of Kodi
-#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
+/// A time that the player of Kodi reports
+#[derive(Default, Deserialize)]
 #[serde(default)]
 struct KodiTime {
-    hours: u32,
-    minutes: u32,
-    seconds: u32,
-    milliseconds: u32,
+    hours: f64,
+    minutes: f64,
+    seconds: f64,
+    milliseconds: f64,
 }
 
 #[derive(Default, Deserialize)]
@@ -198,14 +198,14 @@ fn episode_line(item: &Item) -> Option<String> {
 }
 
 fn seconds(time: &KodiTime) -> f64 {
-    f64::from(time.hours) * 3600.0 + f64::from(time.minutes) * 60.0 + f64::from(time.seconds) + f64::from(time.milliseconds) / 1000.0
+    time.hours * 3600.0 + time.minutes * 60.0 + time.seconds + time.milliseconds / 1000.0
 }
 
 /// A Kodi time for a position in seconds. A negative position becomes 0.
-fn kodi_time(position: f64) -> KodiTime {
+/// Kodi takes whole numbers only.
+fn kodi_time(position: f64) -> Value {
     let millis = whole((position * 1000.0).round());
-    let part = |value: u64| u32::try_from(value).unwrap_or(u32::MAX);
-    KodiTime { hours: part(millis / 3_600_000), minutes: part(millis / 60_000 % 60), seconds: part(millis / 1000 % 60), milliseconds: part(millis % 1000) }
+    json!({"hours": millis / 3_600_000, "minutes": millis / 60_000 % 60, "seconds": millis / 1000 % 60, "milliseconds": millis % 1000})
 }
 
 #[cfg(test)]
@@ -215,9 +215,18 @@ mod tests {
     #[test]
     fn converts_times() {
         let time = kodi_time(3725.25);
-        assert_eq!(time, KodiTime { hours: 1, minutes: 2, seconds: 5, milliseconds: 250 });
-        assert!((seconds(&time) - 3725.25).abs() < f64::EPSILON);
-        assert_eq!(serde_json::to_value(&time).unwrap(), json!({"hours": 1, "minutes": 2, "seconds": 5, "milliseconds": 250}));
+        assert_eq!(time, json!({"hours": 1, "minutes": 2, "seconds": 5, "milliseconds": 250}));
+        assert!((seconds(&serde_json::from_value(time).unwrap()) - 3725.25).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn reads_answers_with_missing_odd_and_unknown_fields() {
+        let properties: Properties = serde_json::from_value(json!({"speed": 0, "time": {"seconds": -1}, "cached": true})).unwrap();
+        assert!(properties.totaltime.is_none());
+        assert!((seconds(&properties.time.unwrap()) + 1.0).abs() < f64::EPSILON);
+        let answer: ItemAnswer = serde_json::from_value(json!({"item": {"label": "file.mkv", "type": "unknown", "id": 3}})).unwrap();
+        assert_eq!(answer.item.label.as_deref(), Some("file.mkv"));
+        assert_eq!(episode_line(&answer.item), None);
     }
 
     #[test]

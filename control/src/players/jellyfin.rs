@@ -8,6 +8,7 @@
 //! requests count as the shim itself and add no second session.
 
 use std::fmt;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -77,16 +78,14 @@ struct Credential {
 #[derive(Deserialize)]
 struct Users {
     active: Option<String>,
-    #[serde(default)]
-    users: Vec<User>,
+    users: Option<Vec<User>>,
 }
 
 #[derive(Deserialize)]
 struct User {
     id: Option<String>,
     device_id: Option<String>,
-    #[serde(default)]
-    credentials: Vec<Credential>,
+    credentials: Option<Vec<Credential>>,
 }
 
 /// conf.json of the shim
@@ -98,8 +97,8 @@ struct ShimSettings {
 /// data.json of the Kodi add-on
 #[derive(Deserialize)]
 struct AddonData {
-    #[serde(rename = "Servers", default)]
-    servers: Vec<Credential>,
+    #[serde(rename = "Servers")]
+    servers: Option<Vec<Credential>>,
 }
 
 /// A session on the Jellyfin server
@@ -108,8 +107,7 @@ struct AddonData {
 struct Session {
     id: String,
     now_playing_item: Option<Item>,
-    #[serde(default)]
-    play_state: Playback,
+    play_state: Option<Playback>,
 }
 
 #[derive(Default, Deserialize)]
@@ -128,7 +126,7 @@ struct Item {
     parent_index_number: Option<i64>,
     index_number: Option<i64>,
     run_time_ticks: Option<f64>,
-    user_data: UserData,
+    user_data: Option<UserData>,
 }
 
 #[derive(Default, Deserialize)]
@@ -142,7 +140,7 @@ impl Jellyfin {
         Jellyfin { http, shim_dir: home.join(SHIM_DIR), kodi_data: home.join(KODI_ADDON_DATA) }
     }
 
-    fn read_shim_file<T: DeserializeOwned>(&self, name: &str) -> Option<T> {
+    fn read_shim_file<T: DeserializeOwned>(&self, name: &str) -> Result<Option<T>> {
         read_json(&self.shim_dir.join(name))
     }
 
@@ -151,14 +149,19 @@ impl Jellyfin {
     /// writes a new token at a new login.
     fn login(&self) -> Result<Login> {
         let not_logged_in = || Error::offline("jellyfin-mpv-shim has no Jellyfin login.");
-        let (credential, device_id) = if let Some(users) = self.read_shim_file::<Users>("users.json") {
+        // A users.json that does not parse is an error, and not a reason to
+        // take the older login of cred.json.
+        let (credential, device_id) = if let Some(users) = self.read_shim_file::<Users>("users.json")? {
             let user = active_user(users).ok_or_else(not_logged_in)?;
             (first_credential(user.credentials).ok_or_else(not_logged_in)?, user.device_id)
         } else {
-            let credentials: Vec<Credential> = self.read_shim_file("cred.json").ok_or_else(not_logged_in)?;
+            let credentials = self.read_shim_file::<Vec<Credential>>("cred.json")?;
             (first_credential(credentials).ok_or_else(not_logged_in)?, None)
         };
-        let device_id = device_id.or_else(|| self.read_shim_file::<ShimSettings>("conf.json")?.client_uuid).ok_or_else(not_logged_in)?;
+        let device_id = match device_id {
+            Some(device_id) => device_id,
+            None => self.read_shim_file::<ShimSettings>("conf.json")?.and_then(|settings| settings.client_uuid).ok_or_else(not_logged_in)?,
+        };
         let address = credential.address.ok_or_else(not_logged_in)?;
         let server = Url::parse(&address).map_err(|error| Error::offline(format!("The Jellyfin address of jellyfin-mpv-shim is not valid: {error}")))?;
         Ok(Login { server, token: credential.token.ok_or_else(not_logged_in)?, user_id: credential.user_id.ok_or_else(not_logged_in)?, device_id })
@@ -196,13 +199,14 @@ impl Jellyfin {
         let Some(item) = session.now_playing_item else {
             return Ok(None);
         };
-        let state = if session.play_state.is_paused { PlayState::Paused } else { PlayState::Playing };
+        let play_state = session.play_state.unwrap_or_default();
+        let state = if play_state.is_paused { PlayState::Paused } else { PlayState::Playing };
         Ok(Some(Status {
             source: Source::Jellyfin,
             state,
             title: item.name.clone(),
             subtitle: episode_line(&item),
-            position: session.play_state.position_ticks.map(seconds),
+            position: play_state.position_ticks.map(seconds),
             duration: item.run_time_ticks.map(seconds),
             image: item.id.as_ref().map(|id| endpoint(&login.server, &format!("/Items/{id}/Images/Primary")).into()),
             media_id: item.id,
@@ -226,8 +230,8 @@ impl Jellyfin {
 
     fn kodi_login(&self) -> Result<Login> {
         let no_login = || Error::offline("The Kodi add-on Jellyfin for Kodi has no login.");
-        let data: AddonData = read_json(&self.kodi_data).ok_or_else(no_login)?;
-        let server = data.servers.into_iter().next().ok_or_else(no_login)?;
+        let data: AddonData = read_json(&self.kodi_data)?.ok_or_else(no_login)?;
+        let server = data.servers.and_then(|servers| servers.into_iter().next()).ok_or_else(no_login)?;
         let address = server.address.ok_or_else(no_login)?;
         let url = Url::parse(&address).map_err(|error| Error::offline(format!("The Jellyfin address of the Kodi add-on is not valid: {error}")))?;
         Ok(Login { server: url, token: server.token.ok_or_else(no_login)?, user_id: server.user_id.ok_or_else(no_login)?, device_id: String::new() })
@@ -240,7 +244,7 @@ impl Jellyfin {
             return Err(Error::not_found(format!("Jellyfin has no item {item_id}.")));
         }
         let item: Item = response.error_for_status()?.json().await?;
-        let ticks = item.user_data.playback_position_ticks;
+        let ticks = item.user_data.unwrap_or_default().playback_position_ticks;
         Ok((ticks > 0.0).then(|| seconds(ticks)))
     }
 
@@ -300,21 +304,26 @@ fn ticks(seconds: f64) -> i64 {
     whole_signed(seconds * TICKS_PER_SECOND)
 }
 
-/// A login file of another program, or None when it is missing or not readable
-fn read_json<T: DeserializeOwned>(path: &Path) -> Option<T> {
-    let text = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str(&text).inspect_err(|error| tracing::debug!("cannot read {}: {error}", path.display())).ok()
+/// A login file of another program. None when the file does not exist.
+fn read_json<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(Error::offline(format!("Cannot read {}: {error}", path.display()))),
+    };
+    serde_json::from_str(&text).map(Some).map_err(|error| Error::offline(format!("The login file {} is not valid: {error}", path.display())))
 }
 
 /// The user that is active in the shim, or else the first user
 fn active_user(users: Users) -> Option<User> {
-    let Users { active, mut users } = users;
+    let Users { active, users } = users;
+    let mut users = users.unwrap_or_default();
     let index = users.iter().position(|user| user.id == active).unwrap_or(0);
     (index < users.len()).then(|| users.swap_remove(index))
 }
 
-fn first_credential(credentials: Vec<Credential>) -> Option<Credential> {
-    credentials.into_iter().find(|credential| credential.token.is_some())
+fn first_credential(credentials: Option<Vec<Credential>>) -> Option<Credential> {
+    credentials?.into_iter().find(|credential| credential.token.is_some())
 }
 
 fn item_id_from_path(path: &str) -> Option<String> {
@@ -396,6 +405,39 @@ mod tests {
         let login = jellyfin.kodi_login().unwrap();
         assert_eq!(login.token, "tk");
         assert_eq!(login.server.host_str(), Some("k"));
+    }
+
+    #[test]
+    fn a_broken_users_file_does_not_fall_back_to_the_older_login() {
+        let home = test_home("broken");
+        write(home.join(SHIM_DIR).join("cred.json"), &json!([credential("http://old:8096", "old")]));
+        write(home.join(SHIM_DIR).join("conf.json"), &json!({"client_uuid": "dev"}));
+        std::fs::write(home.join(SHIM_DIR).join("users.json"), "{not json").unwrap();
+        let error = Jellyfin::new(reqwest::Client::new(), &home).login().unwrap_err();
+        assert!(error.message.contains("users.json is not valid"), "{error}");
+    }
+
+    #[test]
+    fn a_user_without_credentials_does_not_break_the_login() {
+        let home = test_home("null");
+        write(
+            home.join(SHIM_DIR).join("users.json"),
+            &json!({"active": "b", "users": [{"id": "a", "credentials": null}, {"id": "b", "device_id": "d", "credentials": [credential("http://b:8096", "t")]}]}),
+        );
+        assert_eq!(Jellyfin::new(reqwest::Client::new(), &home).login().unwrap().token, "t");
+    }
+
+    #[test]
+    fn reads_a_session_with_missing_null_and_unknown_fields() {
+        let sessions: Vec<Session> = serde_json::from_value(json!([
+            {"Id": "s", "Client": "x", "PlayState": null, "NowPlayingItem": {"Id": "i", "Name": "Film", "IndexNumber": null, "UserData": null}},
+            {"Id": "idle"},
+        ]))
+        .unwrap();
+        let item = sessions[0].now_playing_item.as_ref().unwrap();
+        assert_eq!(item.name.as_deref(), Some("Film"));
+        assert_eq!(episode_line(item), None);
+        assert!(sessions[1].now_playing_item.is_none());
     }
 
     #[test]

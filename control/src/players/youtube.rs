@@ -144,7 +144,7 @@ impl Youtube {
             }})()"##
         );
         // The script gives null in the menus.
-        let Ok(player) = serde_json::from_value::<Player>(self.evaluate(&script).await?) else {
+        let Some(player) = read_player(self.evaluate(&script).await?)? else {
             return Ok(None);
         };
         let Some(state) = play_state(player.state) else {
@@ -224,6 +224,10 @@ fn no_answer(error: impl Display) -> Error {
     Error::offline(format!("VacuumTube does not answer: {error}"))
 }
 
+fn read_player(value: Value) -> Result<Option<Player>> {
+    serde_json::from_value(value).map_err(|error| Error::player(format!("VacuumTube gave an unknown answer: {error}")))
+}
+
 fn non_empty(text: Option<String>) -> Option<String> {
     text.filter(|text| !text.is_empty())
 }
@@ -301,6 +305,20 @@ mod tests {
     #[test]
     fn writes_start_times() {
         assert_eq!(watch_url("H3Cnyj0I62c", Some(0.5)), watch_url("H3Cnyj0I62c", None));
+    }
+
+    #[test]
+    fn reads_the_player_of_the_page() {
+        assert!(read_player(Value::Null).unwrap().is_none());
+        let player = read_player(json!({"state": 1, "time": 2.5, "duration": null, "more": 1})).unwrap().unwrap();
+        assert_eq!((player.state, player.time, player.duration, player.id), (1, Some(2.5), None, None));
+        assert!(read_player(json!({"state": "playing"})).is_err());
+    }
+
+    #[test]
+    fn finds_the_page_target() {
+        let targets: Vec<Target> = serde_json::from_value(json!([{"type": "service_worker"}, {"type": "page", "webSocketDebuggerUrl": "ws://x", "id": "1"}])).unwrap();
+        assert_eq!(targets.iter().find(|target| target.kind == "page").and_then(|page| page.socket_url.as_deref()), Some("ws://x"));
     }
 
     #[test]
