@@ -24,7 +24,7 @@ mod ssdp;
 #[cfg(test)]
 mod tests;
 
-pub use ssdp::DialSsdp;
+pub(crate) use ssdp::DialSsdp;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -45,6 +45,7 @@ use crate::control::Controller;
 use crate::dlna::xml::escape;
 use crate::dlna::{stable_uuid, xml_response};
 use crate::error::Result;
+use crate::sync::lock;
 use identity::Identity;
 
 /// The name of the app in the DIAL registry. The phone sends exactly this
@@ -63,7 +64,7 @@ const STATE_WAIT: Duration = Duration::from_secs(12);
 /// Starts VacuumTube. The tests replace it, so they start no program.
 type Starter = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = Result<()>> + Send>> + Send + Sync>;
 
-pub struct Dial {
+pub(crate) struct Dial {
     controller: Arc<Controller>,
     identity: Mutex<Identity>,
     identity_file: PathBuf,
@@ -81,7 +82,7 @@ pub struct Dial {
 }
 
 impl Dial {
-    pub fn new(controller: Arc<Controller>, port: u16) -> Arc<Dial> {
+    pub(crate) fn new(controller: Arc<Controller>, port: u16) -> Arc<Dial> {
         let starter_controller = controller.clone();
         let starter: Starter = Arc::new(move || {
             let controller = starter_controller.clone();
@@ -90,22 +91,12 @@ impl Dial {
         Dial::with_search_address(controller, port, ssdp::group_address(), starter)
     }
 
-    fn with_search_address(
-        controller: Arc<Controller>,
-        port: u16,
-        search_address: SocketAddr,
-        starter: Starter,
-    ) -> Arc<Dial> {
-        let identity_file = controller
-            .config
-            .home
-            .join(".local/state/x86-linux-htpc/dial-identity.json");
+    fn with_search_address(controller: Arc<Controller>, port: u16, search_address: SocketAddr, starter: Starter) -> Arc<Dial> {
+        let identity_file = controller.config.home.join(".local/state/x86-linux-htpc/dial-identity.json");
         // Before VacuumTube has run, the name has the form that VacuumTube
         // uses, and the UDN is the own one.
-        let identity = Identity::load(&identity_file).unwrap_or_else(|| Identity {
-            name: format!("{} (VacuumTube)", controller.config.name),
-            udn: format!("uuid:{}", stable_uuid("dial")),
-        });
+        let identity =
+            Identity::load(&identity_file).unwrap_or_else(|| Identity { name: format!("{} (VacuumTube)", controller.config.name), udn: format!("uuid:{}", stable_uuid("dial")) });
         Arc::new(Dial {
             identity: Mutex::new(identity),
             identity_file,
@@ -115,18 +106,12 @@ impl Dial {
             starter,
             controller,
             port,
-            http: reqwest::Client::builder()
-                .timeout(FORWARD_TIMEOUT)
-                .build()
-                .expect("the HTTP client starts"),
+            http: reqwest::Client::builder().timeout(FORWARD_TIMEOUT).build().expect("the HTTP client starts"),
         })
     }
 
-    pub fn router(self: &Arc<Self>) -> Router {
-        Router::new()
-            .route("/dial/device.xml", get(device_description))
-            .route("/dial/apps/{app}", get(app_state).post(launch))
-            .with_state(self.clone())
+    pub(crate) fn router(self: &Arc<Self>) -> Router {
+        Router::new().route("/dial/device.xml", get(device_description)).route("/dial/apps/{app}", get(app_state).post(launch)).with_state(self.clone())
     }
 
     fn port(&self) -> u16 {
@@ -134,10 +119,7 @@ impl Dial {
     }
 
     fn identity(&self) -> Identity {
-        self.identity
-            .lock()
-            .expect("the identity lock works")
-            .clone()
+        lock(&self.identity).clone()
     }
 
     /// The base address of the DIAL server of VacuumTube, or None when
@@ -173,7 +155,7 @@ impl Dial {
             Ok(()) => tracing::info!("DIAL: uses the name and the UDN of VacuumTube"),
             Err(error) => tracing::warn!("DIAL: cannot save the identity: {error}"),
         }
-        *self.identity.lock().expect("the identity lock works") = learned;
+        *lock(&self.identity) = learned;
         true
     }
 
@@ -185,7 +167,7 @@ impl Dial {
     /// Reads the identity of VacuumTube at each start of VacuumTube, with no
     /// phone involved. The phone needs the identity at the time when
     /// VacuumTube is closed, so it must be known before then.
-    pub async fn watch_vacuumtube(self: Arc<Self>) {
+    pub(crate) async fn watch_vacuumtube(self: Arc<Self>) {
         let mut status = self.controller.subscribe();
         let mut was_running = false;
         loop {
@@ -202,15 +184,11 @@ impl Dial {
     }
 
     fn launching(&self) -> bool {
-        self.launching_until
-            .lock()
-            .expect("the launch lock works")
-            .is_some_and(|until| Instant::now() < until)
+        lock(&self.launching_until).is_some_and(|until| Instant::now() < until)
     }
 
     fn expect_launch(&self) {
-        *self.launching_until.lock().expect("the launch lock works") =
-            Some(Instant::now() + START_TIMEOUT);
+        *lock(&self.launching_until) = Some(Instant::now() + START_TIMEOUT);
     }
 
     /// Starts VacuumTube and sends the launch request to it. A phone does
@@ -254,12 +232,7 @@ impl Dial {
         }
     }
 
-    async fn forward_launch(
-        &self,
-        base: &str,
-        headers: &HeaderMap,
-        body: Bytes,
-    ) -> std::result::Result<StatusCode, reqwest::Error> {
+    async fn forward_launch(&self, base: &str, headers: &HeaderMap, body: Bytes) -> std::result::Result<StatusCode, reqwest::Error> {
         let mut request = self.http.post(format!("{base}/apps/{APP_NAME}")).body(body);
         if let Some(content_type) = headers.get(header::CONTENT_TYPE) {
             request = request.header(header::CONTENT_TYPE, content_type);
@@ -273,12 +246,7 @@ impl Dial {
     /// each start.
     async fn vacuumtube_state(&self, public_base: &str) -> Option<String> {
         let base = self.find_vacuumtube().await?;
-        let answer = self
-            .http
-            .get(format!("{base}/apps/{APP_NAME}"))
-            .send()
-            .await
-            .ok()?;
+        let answer = self.http.get(format!("{base}/apps/{APP_NAME}")).send().await.ok()?;
         if !answer.status().is_success() {
             return None;
         }
@@ -287,10 +255,7 @@ impl Dial {
 
     /// The address of the DIAL resources, as the phone reaches this service
     fn public_base(&self, headers: &HeaderMap) -> String {
-        let host = headers
-            .get(header::HOST)
-            .and_then(|host| host.to_str().ok())
-            .map_or_else(|| format!("localhost:{}", self.port), String::from);
+        let host = headers.get(header::HOST).and_then(|host| host.to_str().ok()).map_or_else(|| format!("localhost:{}", self.port), String::from);
         format!("http://{host}/dial")
     }
 }
@@ -340,21 +305,13 @@ async fn device_description(State(dial): State<Arc<Dial>>, headers: HeaderMap) -
 /// The state of the app. While VacuumTube runs, its own answer has the
 /// state "running" and the data of its screen. Otherwise the app is
 /// stopped.
-async fn app_state(
-    State(dial): State<Arc<Dial>>,
-    Path(app): Path<String>,
-    headers: HeaderMap,
-) -> Response {
+async fn app_state(State(dial): State<Arc<Dial>>, Path(app): Path<String>, headers: HeaderMap) -> Response {
     if !is_youtube(&app) {
         return StatusCode::NOT_FOUND.into_response();
     }
     let public = dial.public_base(&headers);
     // Right after a launch, the answer waits for VacuumTube.
-    let wait = if dial.launching() {
-        STATE_WAIT
-    } else {
-        Duration::ZERO
-    };
+    let wait = if dial.launching() { STATE_WAIT } else { Duration::ZERO };
     if let Some(state) = poll(wait, || dial.vacuumtube_state(&public)).await {
         return xml_response(state);
     }
@@ -367,12 +324,7 @@ async fn app_state(
 
 /// Starts VacuumTube if it does not run, and sends the launch request to
 /// it. The answer is 201 with the address of the instance, as DIAL says.
-async fn launch(
-    State(dial): State<Arc<Dial>>,
-    Path(app): Path<String>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
+async fn launch(State(dial): State<Arc<Dial>>, Path(app): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
     if !is_youtube(&app) {
         return StatusCode::NOT_FOUND.into_response();
     }
@@ -396,10 +348,7 @@ async fn launch(
         }
     }
     let mut response = StatusCode::CREATED.into_response();
-    if let Ok(value) = HeaderValue::from_str(&format!(
-        "{}/apps/{APP_NAME}/run",
-        dial.public_base(&headers)
-    )) {
+    if let Ok(value) = HeaderValue::from_str(&format!("{}/apps/{APP_NAME}/run", dial.public_base(&headers))) {
         response.headers_mut().insert(header::LOCATION, value);
     }
     response

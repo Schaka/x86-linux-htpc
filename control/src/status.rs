@@ -7,7 +7,7 @@ use utoipa::ToSchema;
 /// The player that shows the current media
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
-pub enum Source {
+pub(crate) enum Source {
     /// Nothing plays
     #[default]
     Idle,
@@ -23,7 +23,7 @@ pub enum Source {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
-pub enum PlayState {
+pub(crate) enum PlayState {
     #[default]
     Idle,
     Playing,
@@ -33,7 +33,7 @@ pub enum PlayState {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, ToSchema)]
-pub struct Status {
+pub(crate) struct Status {
     pub source: Source,
     pub state: PlayState,
     /// The title of the movie, episode or video
@@ -55,7 +55,7 @@ pub struct Status {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, ToSchema)]
-pub struct Running {
+pub(crate) struct Running {
     pub youtube: bool,
     pub kodi: bool,
 }
@@ -63,7 +63,7 @@ pub struct Running {
 impl Status {
     /// The same media and state, without the position. A DLNA event goes
     /// out only when this part changes.
-    pub fn same_media_and_state(&self, other: &Status) -> bool {
+    pub(crate) fn same_media_and_state(&self, other: &Status) -> bool {
         self.source == other.source
             && self.state == other.state
             && self.title == other.title

@@ -28,6 +28,8 @@ If firewalld runs, the component opens the TCP port and SSDP in the default zone
 | `CONTROL_NAME` | `JELLYFIN_PLAYER_NAME`, else the host name | The name in Home Assistant and in the DLNA apps |
 | `CONTROL_BUILD_DIR` | `/var/tmp/htpc-control` | The folder of a local build |
 
+An empty value gives the default. If a value is wrong, the service does not start, and its journal names the key.
+
 The service reads the file at its start. After a change, run `sudo ./install.sh control-api` again, which restarts the service.
 
 ## Security
@@ -122,7 +124,7 @@ The service finds the DIAL server of VacuumTube with an SSDP search, because the
 
 `control/build.sh [OUTPUT_DIR]` builds the program and writes `openapi.yaml` next to it. With cargo on the machine, it needs the target `x86_64-unknown-linux-musl`. Without cargo, it builds in an Alpine container with podman or docker.
 
-The workflow `.github/workflows/control.yml` checks the format, runs clippy and the tests, and builds the program for each change in `control/`. Each run keeps the program, `openapi.yaml` and their SHA-256 sums as build artifacts. A tag `v*` also attaches them to its GitHub release, where the component downloads them.
+The workflow `.github/workflows/ci.yml` checks the format, runs clippy and the tests, and builds the program for each change. A tag `v*` starts `.github/workflows/release.yml`, which attaches the program, `openapi.yaml` and their SHA-256 sums to the GitHub release. The component downloads them there.
 
 ## Limits
 

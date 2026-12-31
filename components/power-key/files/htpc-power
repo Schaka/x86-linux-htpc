@@ -142,7 +142,7 @@ def is_on(config):
 def stop_media(config):
     """A video must not play on to a TV that is off. The control API is
     optional, so a failure is not an error."""
-    port = config.get("CONTROL_API_PORT", "8780")
+    port = config.get("CONTROL_API_PORT") or "8780"
     if config.get("POWER_STOP_MEDIA", "yes") != "yes" or not port.isdigit():
         return
     try:

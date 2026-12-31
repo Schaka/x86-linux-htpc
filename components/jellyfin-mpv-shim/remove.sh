@@ -11,6 +11,7 @@ require_root
 home="$(htpc_user_home)"
 run_as_htpc_user systemctl --user stop jellyfin-mpv-shim.service 2>/dev/null || true
 disable_user_service jellyfin-mpv-shim.service
+remove_file /usr/local/libexec/x86-linux-htpc/shim-has-login.py
 run_as_htpc_user pipx uninstall jellyfin-mpv-shim 2>/dev/null || true
 remove_file "${home}/.config/jellyfin-mpv-shim/x86-linux-htpc.conf"
 remove_file "${home}/.local/share/applications/com.github.iwalton3.jellyfin-mpv-shim.desktop"

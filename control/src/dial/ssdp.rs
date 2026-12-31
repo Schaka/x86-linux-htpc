@@ -14,7 +14,7 @@ use super::Dial;
 use crate::dlna::ssdp::{Search, parse_search};
 
 /// The search target of DIAL
-pub const DIAL_TARGET: &str = "urn:dial-multiscreen-org:service:dial:1";
+pub(super) const DIAL_TARGET: &str = "urn:dial-multiscreen-org:service:dial:1";
 const GROUP: Ipv4Addr = Ipv4Addr::new(239, 255, 255, 250);
 const SSDP_PORT: u16 = 1900;
 /// How long a search waits for the answers
@@ -23,18 +23,18 @@ const SEARCH_TIME: Duration = Duration::from_millis(800);
 const ERROR_PAUSE: Duration = Duration::from_secs(1);
 /// The USER-AGENT of the own search for VacuumTube. The own search comes
 /// back through the multicast group, and the service must not answer it.
-pub const OWN_SEARCH_AGENT: &str = "htpc-control-internal-search";
+pub(super) const OWN_SEARCH_AGENT: &str = "htpc-control-internal-search";
 
 /// The address of the SSDP group of the network. The search for VacuumTube
 /// goes there.
-pub fn group_address() -> SocketAddr {
+pub(super) fn group_address() -> SocketAddr {
     SocketAddr::V4(SocketAddrV4::new(GROUP, SSDP_PORT))
 }
 
 /// Sends the DIAL search to the address and returns the base address of the
 /// DIAL server of VacuumTube, for example `http://192.0.2.1:40000`. None
 /// means that VacuumTube does not answer, so it does not run.
-pub async fn search_vacuumtube(address: SocketAddr) -> Option<String> {
+pub(super) async fn search_vacuumtube(address: SocketAddr) -> Option<String> {
     let socket = UdpSocket::bind("0.0.0.0:0").await.ok()?;
     let search = format!(
         "M-SEARCH * HTTP/1.1\r\nHOST: {GROUP}:{SSDP_PORT}\r\nMAN: \"ssdp:discover\"\r\n\
@@ -43,10 +43,8 @@ pub async fn search_vacuumtube(address: SocketAddr) -> Option<String> {
     socket.send_to(search.as_bytes(), address).await.ok()?;
     let mut buffer = [0u8; 2048];
     let deadline = Instant::now() + SEARCH_TIME;
-    while let Ok(Ok((length, _))) =
-        tokio::time::timeout_at(deadline, socket.recv_from(&mut buffer)).await
-    {
-        if let Some(base) = vacuumtube_base(&String::from_utf8_lossy(&buffer[..length])) {
+    while let Ok(Ok((length, _))) = tokio::time::timeout_at(deadline, socket.recv_from(&mut buffer)).await {
+        if let Some(base) = vacuumtube_base(&String::from_utf8_lossy(buffer.get(..length).unwrap_or_default())) {
             return Some(base);
         }
     }
@@ -79,24 +77,20 @@ pub(super) fn vacuumtube_base(answer: &str) -> Option<String> {
 
 /// Answers the DIAL searches of phones on the multicast group. The answer
 /// points to the description on the port of the API.
-pub struct DialSsdp {
+pub(crate) struct DialSsdp {
     dial: Arc<Dial>,
     pub(super) socket: UdpSocket,
 }
 
 impl DialSsdp {
-    pub fn bind(dial: Arc<Dial>) -> std::io::Result<DialSsdp> {
+    pub(crate) fn bind(dial: Arc<Dial>) -> std::io::Result<DialSsdp> {
         let any = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, SSDP_PORT));
         DialSsdp::bind_to(dial, any, true)
     }
 
     /// Listens on the address. With `multicast`, it also joins the SSDP
     /// group. The tests listen on a local address without the group.
-    pub(super) fn bind_to(
-        dial: Arc<Dial>,
-        address: SocketAddr,
-        multicast: bool,
-    ) -> std::io::Result<DialSsdp> {
+    pub(super) fn bind_to(dial: Arc<Dial>, address: SocketAddr, multicast: bool) -> std::io::Result<DialSsdp> {
         let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
         socket.set_reuse_address(true)?;
         // The DLNA renderer and VacuumTube listen on the same port.
@@ -106,13 +100,10 @@ impl DialSsdp {
             socket.join_multicast_v4(&GROUP, &Ipv4Addr::UNSPECIFIED)?;
         }
         socket.set_nonblocking(true)?;
-        Ok(DialSsdp {
-            dial,
-            socket: UdpSocket::from_std(socket.into())?,
-        })
+        Ok(DialSsdp { dial, socket: UdpSocket::from_std(socket.into())? })
     }
 
-    pub async fn run(self: Arc<Self>) {
+    pub(crate) async fn run(self: Arc<Self>) {
         let mut buffer = [0u8; 2048];
         loop {
             let (length, peer) = match self.socket.recv_from(&mut buffer).await {
@@ -123,7 +114,7 @@ impl DialSsdp {
                     continue;
                 }
             };
-            let Some(search) = parse_search(&String::from_utf8_lossy(&buffer[..length])) else {
+            let Some(search) = parse_search(&String::from_utf8_lossy(buffer.get(..length).unwrap_or_default())) else {
                 continue;
             };
             if is_phone_search(&search) {
@@ -144,8 +135,8 @@ impl DialSsdp {
         };
         let message = search_answer(local, self.dial.port(), &self.dial.identity().udn);
         // A UDP send does not wait, so a plain socket is enough for it.
-        if let Ok(reply) = StdUdpSocket::bind("0.0.0.0:0") {
-            let _ = reply.send_to(message.as_bytes(), peer);
+        if let Err(error) = StdUdpSocket::bind("0.0.0.0:0").and_then(|reply| reply.send_to(message.as_bytes(), peer)) {
+            tracing::debug!("DIAL SSDP: cannot answer {peer}: {error}");
         }
     }
 }
@@ -166,23 +157,20 @@ pub(super) fn search_answer(local: Ipv4Addr, port: u16, udn: &str) -> String {
 }
 
 /// Tells the phones that a device with this UDN leaves the network.
-pub fn send_goodbye(udn: &str) {
+pub(super) fn send_goodbye(udn: &str) {
     let Ok(socket) = StdUdpSocket::bind("0.0.0.0:0") else {
         return;
     };
-    let _ = socket.set_multicast_ttl_v4(2);
-    for (target, usn) in [
-        (DIAL_TARGET.to_string(), format!("{udn}::{DIAL_TARGET}")),
-        (udn.to_string(), udn.to_string()),
-        (
-            "upnp:rootdevice".to_string(),
-            format!("{udn}::upnp:rootdevice"),
-        ),
-    ] {
-        let message = format!(
-            "NOTIFY * HTTP/1.1\r\nHOST: {GROUP}:{SSDP_PORT}\r\nNT: {target}\r\nNTS: ssdp:byebye\r\nUSN: {usn}\r\n\r\n"
-        );
-        let _ = socket.send_to(message.as_bytes(), group_address());
+    if let Err(error) = socket.set_multicast_ttl_v4(2) {
+        tracing::debug!("DIAL SSDP: cannot set the multicast TTL: {error}");
+    }
+    for (target, usn) in
+        [(DIAL_TARGET.to_string(), format!("{udn}::{DIAL_TARGET}")), (udn.to_string(), udn.to_string()), ("upnp:rootdevice".to_string(), format!("{udn}::upnp:rootdevice"))]
+    {
+        let message = format!("NOTIFY * HTTP/1.1\r\nHOST: {GROUP}:{SSDP_PORT}\r\nNT: {target}\r\nNTS: ssdp:byebye\r\nUSN: {usn}\r\n\r\n");
+        if let Err(error) = socket.send_to(message.as_bytes(), group_address()) {
+            tracing::debug!("DIAL SSDP: cannot send the goodbye: {error}");
+        }
     }
 }
 
@@ -201,11 +189,7 @@ mod tests {
     use super::*;
 
     fn search(target: &str, user_agent: Option<&str>) -> Search {
-        Search {
-            target: target.into(),
-            max_delay_seconds: 1,
-            user_agent: user_agent.map(String::from),
-        }
+        Search { target: target.into(), max_delay_seconds: 1, user_agent: user_agent.map(String::from) }
     }
 
     #[test]
@@ -213,10 +197,7 @@ mod tests {
         let answer = "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\n\
             LOCATION: http://192.0.2.7:38947/\r\nSERVER: linux/7.3 UPnP/1.0 VacuumTube/2.0.1\r\n\
             ST: urn:dial-multiscreen-org:service:dial:1\r\n\r\n";
-        assert_eq!(
-            vacuumtube_base(answer).as_deref(),
-            Some("http://192.0.2.7:38947")
-        );
+        assert_eq!(vacuumtube_base(answer).as_deref(), Some("http://192.0.2.7:38947"));
     }
 
     #[test]
@@ -231,15 +212,9 @@ mod tests {
         assert!(is_phone_search(&search(DIAL_TARGET, None)));
         assert!(is_phone_search(&search(DIAL_TARGET, Some("Phone/1.0"))));
         // The search of the service itself must not start another search.
-        assert!(!is_phone_search(&search(
-            DIAL_TARGET,
-            Some(OWN_SEARCH_AGENT)
-        )));
+        assert!(!is_phone_search(&search(DIAL_TARGET, Some(OWN_SEARCH_AGENT))));
         assert!(!is_phone_search(&search("ssdp:all", None)));
-        assert!(!is_phone_search(&search(
-            "urn:schemas-upnp-org:device:MediaRenderer:1",
-            None
-        )));
+        assert!(!is_phone_search(&search("urn:schemas-upnp-org:device:MediaRenderer:1", None)));
     }
 
     #[test]

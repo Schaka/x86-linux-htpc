@@ -24,6 +24,7 @@ use crate::players::jellyfin::{self, Jellyfin, PlayCommand};
 use crate::players::kodi;
 use crate::players::mpv::{MediaKind, Mpv};
 use crate::players::youtube::{self, Youtube};
+use crate::process;
 use crate::status::{PlayState, Running, Source, Status};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
@@ -45,7 +46,7 @@ const SCREEN_HANDOVER: Duration = Duration::from_secs(2);
 /// The player of a Jellyfin item
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
-pub enum JellyfinPlayer {
+pub(crate) enum JellyfinPlayer {
     /// jellyfin-mpv-shim
     #[default]
     Shim,
@@ -54,7 +55,7 @@ pub enum JellyfinPlayer {
 }
 
 impl JellyfinPlayer {
-    pub fn source(self) -> Source {
+    pub(crate) fn source(self) -> Source {
         match self {
             JellyfinPlayer::Shim => Source::Jellyfin,
             JellyfinPlayer::Kodi => Source::Kodi,
@@ -62,7 +63,7 @@ impl JellyfinPlayer {
     }
 }
 
-pub struct Controller {
+pub(crate) struct Controller {
     pub config: Config,
     jellyfin: Jellyfin,
     youtube: Youtube,
@@ -74,13 +75,13 @@ pub struct Controller {
 }
 
 impl Controller {
-    pub fn new(config: Config) -> Arc<Controller> {
+    pub(crate) fn new(config: Config) -> Arc<Controller> {
         let mpv = Mpv::new(&config);
         Controller::with_mpv(config, mpv)
     }
 
     /// A controller with this mpv. The tests use a mpv that starts no program.
-    pub fn with_mpv(config: Config, mpv: Mpv) -> Arc<Controller> {
+    pub(crate) fn with_mpv(config: Config, mpv: Mpv) -> Arc<Controller> {
         let http = reqwest::Client::new();
         Arc::new(Controller {
             jellyfin: Jellyfin::new(http.clone(), &config.home),
@@ -94,29 +95,29 @@ impl Controller {
     }
 
     /// The state of the last poll
-    pub fn status(&self) -> Status {
+    pub(crate) fn status(&self) -> Status {
         self.status.borrow().clone()
     }
 
     /// Sets the state, as the poll does. The tests use it.
     #[cfg(test)]
-    pub fn publish_status(&self, status: Status) {
+    pub(crate) fn publish_status(&self, status: Status) {
         self.status.send_replace(status);
     }
 
-    pub fn subscribe(&self) -> watch::Receiver<Status> {
+    pub(crate) fn subscribe(&self) -> watch::Receiver<Status> {
         self.status.subscribe()
     }
 
     /// Reads the players again now, for example right after a command.
-    pub async fn refresh_now(&self) -> Status {
+    pub(crate) async fn refresh_now(&self) -> Status {
         let status = self.read_players().await;
         self.status.send_replace(status.clone());
         status
     }
 
     /// Reads the players every POLL_INTERVAL, and at once after a command.
-    pub async fn poll_forever(self: Arc<Self>) {
+    pub(crate) async fn poll_forever(self: Arc<Self>) {
         loop {
             self.refresh_now().await;
             tokio::select! {
@@ -130,10 +131,7 @@ impl Controller {
     /// this service take the whole screen, so they are in front of the
     /// shim and VacuumTube.
     async fn read_players(&self) -> Status {
-        let running = Running {
-            youtube: youtube::running().await,
-            kodi: kodi::running().await,
-        };
+        let running = Running { youtube: youtube::running().await, kodi: kodi::running().await };
         let mut found = None;
         if running.kodi {
             found = kodi::status().await.unwrap_or_else(log_no_status);
@@ -147,10 +145,7 @@ impl Controller {
         if found.is_none() && running.youtube {
             found = self.youtube.status().await.unwrap_or_else(log_no_status);
         }
-        Status {
-            running,
-            ..found.unwrap_or_default()
-        }
+        Status { running, ..found.unwrap_or_default() }
     }
 
     /// Makes the poll read the players at once.
@@ -177,14 +172,14 @@ impl Controller {
                 tokio::time::sleep(SCREEN_HANDOVER).await;
             }
             Source::Youtube if keep != Source::Youtube => self.youtube.pause().await?,
-            _ => {}
+            Source::Idle | Source::Jellyfin | Source::Youtube | Source::Kodi | Source::Url => {}
         }
         Ok(())
     }
 
     /// Starts VacuumTube without a video, for a launch request of DIAL.
     /// The other players make room first, as for a video.
-    pub async fn start_youtube_app(&self) -> Result<()> {
+    pub(crate) async fn start_youtube_app(&self) -> Result<()> {
         let _guard = self.starting.lock().await;
         self.make_room(Source::Youtube).await?;
         apps::launch(&self.config, YOUTUBE_ENTRY, &[]).await?;
@@ -192,11 +187,9 @@ impl Controller {
         Ok(())
     }
 
-    pub async fn play_youtube(&self, video_id: &str, start: Option<f64>) -> Result<()> {
+    pub(crate) async fn play_youtube(&self, video_id: &str, start: Option<f64>) -> Result<()> {
         if !youtube::valid_video_id(video_id) {
-            return Err(Error::bad_request(format!(
-                "{video_id} is not a YouTube video ID."
-            )));
+            return Err(Error::bad_request(format!("{video_id} is not a YouTube video ID.")));
         }
         let _guard = self.starting.lock().await;
         self.make_room(Source::Youtube).await?;
@@ -208,26 +201,16 @@ impl Controller {
 
     /// Plays a Jellyfin item. Without `start`, `resume` starts at the
     /// resume position of the Jellyfin user of the player.
-    pub async fn play_jellyfin(
-        &self,
-        item_id: &str,
-        start: Option<f64>,
-        resume: bool,
-        player: JellyfinPlayer,
-    ) -> Result<()> {
+    pub(crate) async fn play_jellyfin(&self, item_id: &str, start: Option<f64>, resume: bool, player: JellyfinPlayer) -> Result<()> {
         if !jellyfin::valid_item_id(item_id) {
-            return Err(Error::bad_request(format!(
-                "{item_id} is not a Jellyfin item ID."
-            )));
+            return Err(Error::bad_request(format!("{item_id} is not a Jellyfin item ID.")));
         }
         let _guard = self.starting.lock().await;
         let start = match (start, resume, player) {
             (Some(start), _, _) => Some(start),
             (None, false, _) => None,
             (None, true, JellyfinPlayer::Shim) => self.jellyfin.resume_position(item_id).await?,
-            (None, true, JellyfinPlayer::Kodi) => {
-                self.jellyfin.kodi_resume_position(item_id).await?
-            }
+            (None, true, JellyfinPlayer::Kodi) => self.jellyfin.kodi_resume_position(item_id).await?,
         };
         self.make_room(player.source()).await?;
         match player {
@@ -246,12 +229,7 @@ impl Controller {
             return Ok(());
         }
         apps::launch(&self.config, KODI_ENTRY, &[]).await?;
-        let ready = wait_until(KODI_START_TIMEOUT, || async {
-            kodi::call("JSONRPC.Ping", serde_json::json!({}))
-                .await
-                .is_ok()
-        })
-        .await;
+        let ready = wait_until(KODI_START_TIMEOUT, || async { kodi::call("JSONRPC.Ping", serde_json::json!({})).await.is_ok() }).await;
         if !ready {
             return Err(Error::player("Kodi did not start in time."));
         }
@@ -264,42 +242,28 @@ impl Controller {
     /// other addresses in mpv. `audio` says that the address is audio, for
     /// example by the class of a DLNA item. The extension of the address
     /// also decides it.
-    pub async fn play_url(
-        &self,
-        address: &str,
-        title: Option<&str>,
-        audio: bool,
-    ) -> Result<Source> {
-        let url = Url::parse(address)
-            .map_err(|_| Error::bad_request(format!("{address} is not an address.")))?;
+    pub(crate) async fn play_url(&self, address: &str, title: Option<&str>, audio: bool) -> Result<Source> {
+        let url = Url::parse(address).map_err(|error| Error::bad_request(format!("{address} is not an address: {error}")))?;
         if !URL_SCHEMES.contains(&url.scheme()) {
-            return Err(Error::bad_request(format!(
-                "The scheme {} is not allowed.",
-                url.scheme()
-            )));
+            return Err(Error::bad_request(format!("The scheme {} is not allowed.", url.scheme())));
         }
         if let Some(video_id) = youtube::video_id_from_url(&url) {
-            self.play_youtube(&video_id, youtube::start_from_url(&url))
-                .await?;
+            self.play_youtube(&video_id, youtube::start_from_url(&url)).await?;
             return Ok(Source::Youtube);
         }
         if let Some(item_id) = self.jellyfin.item_id_from_url(&url) {
-            self.play_jellyfin(&item_id, None, false, JellyfinPlayer::Shim)
-                .await?;
+            self.play_jellyfin(&item_id, None, false, JellyfinPlayer::Shim).await?;
             return Ok(Source::Jellyfin);
         }
         let _guard = self.starting.lock().await;
         self.make_room(Source::Url).await?;
-        self.mpv
-            .play(address, title, MediaKind::of(&url, audio))
-            .await?;
+        self.mpv.play(address, title, MediaKind::of(&url, audio)).await?;
         self.changed();
         Ok(Source::Url)
     }
 
-    pub async fn launch_app(&self, id: &str) -> Result<App> {
-        let app = apps::find(&self.config, id)
-            .ok_or_else(|| Error::not_found(format!("No app has the name {id}.")))?;
+    pub(crate) async fn launch_app(&self, id: &str) -> Result<App> {
+        let app = apps::find(&self.config, id).ok_or_else(|| Error::not_found(format!("No app has the name {id}.")))?;
         let _guard = self.starting.lock().await;
         let keep = match app.desktop_id.as_str() {
             YOUTUBE_ENTRY => Source::Youtube,
@@ -313,7 +277,7 @@ impl Controller {
     }
 
     /// Some(true) pauses, Some(false) plays, None toggles.
-    pub async fn set_paused(&self, paused: Option<bool>) -> Result<()> {
+    pub(crate) async fn set_paused(&self, paused: Option<bool>) -> Result<()> {
         let status = self.refresh_now().await;
         let paused = paused.unwrap_or(status.state != PlayState::Paused);
         match status.source {
@@ -328,7 +292,7 @@ impl Controller {
     }
 
     /// Stops the media. Kodi and VacuumTube keep running.
-    pub async fn stop(&self) -> Result<()> {
+    pub(crate) async fn stop(&self) -> Result<()> {
         match self.refresh_now().await.source {
             Source::Idle => return Err(Error::nothing_plays()),
             Source::Jellyfin => self.jellyfin.command(PlayCommand::Stop).await?,
@@ -340,11 +304,9 @@ impl Controller {
         Ok(())
     }
 
-    pub async fn seek(&self, position: f64) -> Result<()> {
+    pub(crate) async fn seek(&self, position: f64) -> Result<()> {
         if !position.is_finite() || position < 0.0 {
-            return Err(Error::bad_request(
-                "The position must be 0 or more seconds.",
-            ));
+            return Err(Error::bad_request("The position must be 0 or more seconds."));
         }
         match self.refresh_now().await.source {
             Source::Idle => return Err(Error::nothing_plays()),
@@ -360,7 +322,7 @@ impl Controller {
     /// Stops all media, ends Kodi and VacuumTube, and minimizes the other
     /// windows, for example the one of Waydroid, so the home screen shows.
     /// The Android apps keep running in the background.
-    pub async fn home(&self) -> Result<()> {
+    pub(crate) async fn home(&self) -> Result<()> {
         let _guard = self.starting.lock().await;
         self.make_room(Source::Idle).await?;
         if youtube::running().await {
@@ -371,17 +333,14 @@ impl Controller {
         Ok(())
     }
 
-    pub async fn wake_tv(&self) -> Result<()> {
+    pub(crate) async fn wake_tv(&self) -> Result<()> {
         if !Path::new(WAKE).exists() {
-            return Err(Error::not_installed(
-                "The component network-wake is not installed.",
-            ));
+            return Err(Error::not_installed("The component network-wake is not installed."));
         }
-        let status = tokio::process::Command::new(WAKE).status().await?;
-        if !status.success() {
-            return Err(Error::player(
-                "The Wake-on-LAN sender failed. Read WAKE_ON_LAN_MACS in htpc.conf.",
-            ));
+        let output = process::run(&mut tokio::process::Command::new(WAKE)).await?;
+        if !output.status.success() {
+            let reason = String::from_utf8_lossy(&output.stderr);
+            return Err(Error::player(format!("The Wake-on-LAN sender failed. Read WAKE_ON_LAN_MACS in htpc.conf. {}", reason.trim())));
         }
         Ok(())
     }

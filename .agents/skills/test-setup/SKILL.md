@@ -1,6 +1,6 @@
 ---
 name: test-setup
-description: Use when you test setup.sh and the component install on a fresh Fedora system in a container or a virtual machine. When you change setup.sh, install.sh, lib/ or a package list, also use it.
+description: Use when you test setup.sh and the component install on a fresh Fedora system in a container or a virtual machine. When you change setup.sh, setup/, install.sh, lib/ or a package list, also use it.
 ---
 
 # Test the setup

@@ -5,7 +5,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/htpc.sh"
 
 program=/usr/local/libexec/x86-linux-htpc/htpc-control
-port="$(config_get CONTROL_API_PORT 8780)"
+port="$(config_value CONTROL_API_PORT 8780)"
 home="$(htpc_user_home)"
 
 program_runs() {
@@ -21,7 +21,8 @@ service_active() {
 }
 
 api_answers() {
-	curl -fsS -m 5 "http://127.0.0.1:${port}/health" | grep -q '"status":"ok"'
+	curl -fsS -m 5 "http://127.0.0.1:${port}/health" |
+		python3 -I -c 'import json, sys; sys.exit(json.load(sys.stdin)["status"] != "ok")'
 }
 
 renderer_answers() {
@@ -36,12 +37,12 @@ check "The program htpc-control runs" program_runs
 check "The user service starts with the Plasma session" service_enabled
 check "The user service runs" service_active
 check "The API answers on port ${port}" api_answers
-if [[ "$(config_get CONTROL_DLNA yes)" == yes ]]; then
+if [[ "$(config_value CONTROL_DLNA yes)" == yes ]]; then
 	check "The DLNA renderer answers" renderer_answers
 fi
 
 # The service starts DIAL only when VacuumTube has its launcher entry.
-if [[ "$(config_get CONTROL_DIAL yes)" == yes && -f "${home}/.local/share/applications/htpc-youtube-tv.desktop" ]]; then
+if [[ "$(config_value CONTROL_DIAL yes)" == yes && -f "${home}/.local/share/applications/htpc-youtube-tv.desktop" ]]; then
 	check "The DIAL launcher for VacuumTube answers" dial_answers
 fi
 

@@ -23,7 +23,7 @@ const MAX_ANSWER_DELAY: Duration = Duration::from_secs(1);
 
 /// The kind of a NOTIFY message
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Announcement {
+pub(crate) enum Announcement {
     /// The renderer is on the network.
     Alive,
     /// The renderer leaves the network.
@@ -41,7 +41,7 @@ impl Announcement {
 
 /// A search request of a control point
 #[derive(Debug, PartialEq, Eq)]
-pub struct Search {
+pub(crate) struct Search {
     pub target: String,
     /// The MX header: the answer can wait up to this many seconds.
     pub max_delay_seconds: u64,
@@ -49,7 +49,7 @@ pub struct Search {
     pub user_agent: Option<String>,
 }
 
-pub struct Ssdp {
+pub(crate) struct Ssdp {
     dlna: Arc<Dlna>,
     http_port: u16,
     socket: UdpSocket,
@@ -59,7 +59,7 @@ pub struct Ssdp {
 }
 
 impl Ssdp {
-    pub fn bind(dlna: Arc<Dlna>, http_port: u16) -> std::io::Result<Ssdp> {
+    pub(crate) fn bind(dlna: Arc<Dlna>, http_port: u16) -> std::io::Result<Ssdp> {
         let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
         socket.set_reuse_address(true)?;
         // Other UPnP programs on the same machine listen on the same port.
@@ -69,30 +69,16 @@ impl Ssdp {
         socket.set_multicast_ttl_v4(2)?;
         socket.set_nonblocking(true)?;
         let socket = UdpSocket::from_std(socket.into())?;
-        let boot_id = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs() % (1 << 31))
-            .unwrap_or(1);
-        Ok(Ssdp {
-            dlna,
-            http_port,
-            socket,
-            boot_id,
-        })
+        let boot_id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() % (1 << 31)).unwrap_or(1);
+        Ok(Ssdp { dlna, http_port, socket, boot_id })
     }
 
     /// The notification types: the root device, the UDN, the device type
     /// and the service types, each with its unique service name (USN)
     fn targets(&self) -> Vec<(String, String)> {
         let udn = &self.dlna.udn;
-        let mut targets = vec![
-            (
-                "upnp:rootdevice".to_string(),
-                format!("{udn}::upnp:rootdevice"),
-            ),
-            (udn.clone(), udn.clone()),
-            (DEVICE_TYPE.to_string(), format!("{udn}::{DEVICE_TYPE}")),
-        ];
+        let mut targets =
+            vec![("upnp:rootdevice".to_string(), format!("{udn}::upnp:rootdevice")), (udn.clone(), udn.clone()), (DEVICE_TYPE.to_string(), format!("{udn}::{DEVICE_TYPE}"))];
         targets.extend(Service::ALL.iter().map(|service| {
             let urn = service.urn();
             (urn.to_string(), format!("{udn}::{urn}"))
@@ -115,7 +101,7 @@ impl Ssdp {
         format!("Linux UPnP/1.0 htpc-control/{}", env!("CARGO_PKG_VERSION"))
     }
 
-    pub async fn run(self: Arc<Self>) {
+    pub(crate) async fn run(self: Arc<Self>) {
         let announcer = self.clone();
         tokio::spawn(async move {
             loop {
@@ -132,7 +118,7 @@ impl Ssdp {
                     continue;
                 }
             };
-            if let Some(search) = parse_search(&String::from_utf8_lossy(&buffer[..length])) {
+            if let Some(search) = parse_search(&String::from_utf8_lossy(buffer.get(..length).unwrap_or_default())) {
                 let ssdp = self.clone();
                 tokio::spawn(async move { ssdp.answer(peer, search).await });
             }
@@ -154,33 +140,28 @@ impl Ssdp {
                 Self::server_header(),
                 self.boot_id
             );
-            let _ = self.socket.send_to(message.as_bytes(), peer).await;
+            if let Err(error) = self.socket.send_to(message.as_bytes(), peer).await {
+                tracing::debug!("SSDP: cannot answer: {error}");
+            }
         }
     }
 
     /// Sends the announcement for all targets.
-    pub async fn announce(&self, kind: Announcement) {
+    pub(crate) async fn announce(&self, kind: Announcement) {
         let group = SocketAddr::V4(SocketAddrV4::new(GROUP, PORT));
         let Some(location) = self.location(group) else {
             tracing::debug!("SSDP: no network for the announcement");
             return;
         };
         for (target, usn) in self.targets() {
-            let mut message = format!(
-                "NOTIFY * HTTP/1.1\r\nHOST: {GROUP}:{PORT}\r\nNT: {target}\r\nNTS: {}\r\nUSN: {usn}\r\n",
-                kind.nts()
-            );
+            let mut message = format!("NOTIFY * HTTP/1.1\r\nHOST: {GROUP}:{PORT}\r\nNT: {target}\r\nNTS: {}\r\nUSN: {usn}\r\n", kind.nts());
             if kind == Announcement::Alive {
-                message.push_str(&format!(
-                    "CACHE-CONTROL: max-age={MAX_AGE}\r\nLOCATION: {location}\r\nSERVER: {}\r\n",
-                    Self::server_header()
-                ));
+                message.push_str(&format!("CACHE-CONTROL: max-age={MAX_AGE}\r\nLOCATION: {location}\r\nSERVER: {}\r\n", Self::server_header()));
             }
-            message.push_str(&format!(
-                "BOOTID.UPNP.ORG: {}\r\nCONFIGID.UPNP.ORG: 1\r\n\r\n",
-                self.boot_id
-            ));
-            let _ = self.socket.send_to(message.as_bytes(), group).await;
+            message.push_str(&format!("BOOTID.UPNP.ORG: {}\r\nCONFIGID.UPNP.ORG: 1\r\n\r\n", self.boot_id));
+            if let Err(error) = self.socket.send_to(message.as_bytes(), group).await {
+                tracing::debug!("SSDP: cannot announce: {error}");
+            }
         }
     }
 }
@@ -196,7 +177,7 @@ fn answer_delay(peer: SocketAddr, max_delay_seconds: u64) -> Duration {
 }
 
 /// The search of an M-SEARCH request
-pub fn parse_search(text: &str) -> Option<Search> {
+pub(crate) fn parse_search(text: &str) -> Option<Search> {
     let mut lines = text.split("\r\n");
     if !lines.next()?.starts_with("M-SEARCH * HTTP/1.1") {
         return None;
@@ -218,11 +199,7 @@ pub fn parse_search(text: &str) -> Option<Search> {
             _ => {}
         }
     }
-    discover.then_some(Search {
-        target: target?,
-        max_delay_seconds: delay,
-        user_agent,
-    })
+    discover.then_some(Search { target: target?, max_delay_seconds: delay, user_agent })
 }
 
 #[cfg(test)]
@@ -240,27 +217,14 @@ mod tests {
     #[test]
     fn parses_the_user_agent_of_a_search() {
         let search = "M-SEARCH * HTTP/1.1\r\nMAN: \"ssdp:discover\"\r\nST: ssdp:all\r\nUSER-AGENT: Phone/1.0\r\n\r\n";
-        assert_eq!(
-            parse_search(search).and_then(|s| s.user_agent).as_deref(),
-            Some("Phone/1.0")
-        );
+        assert_eq!(parse_search(search).and_then(|s| s.user_agent).as_deref(), Some("Phone/1.0"));
     }
 
     #[test]
     fn parses_searches() {
         let search = "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: ssdp:all\r\n\r\n";
-        assert_eq!(
-            parse_search(search),
-            Some(Search {
-                target: "ssdp:all".into(),
-                max_delay_seconds: 2,
-                user_agent: None
-            })
-        );
+        assert_eq!(parse_search(search), Some(Search { target: "ssdp:all".into(), max_delay_seconds: 2, user_agent: None }));
         assert_eq!(parse_search("NOTIFY * HTTP/1.1\r\nNT: x\r\n\r\n"), None);
-        assert_eq!(
-            parse_search("M-SEARCH * HTTP/1.1\r\nST: ssdp:all\r\n\r\n"),
-            None
-        );
+        assert_eq!(parse_search("M-SEARCH * HTTP/1.1\r\nST: ssdp:all\r\n\r\n"), None);
     }
 }

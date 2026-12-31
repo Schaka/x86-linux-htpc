@@ -6,6 +6,8 @@ use std::time::Duration;
 
 use tokio::process::Command;
 
+use crate::process;
+
 const SCRIPT_NAME: &str = "htpc-control-home";
 
 /// The KWin script of minimize_windows
@@ -22,7 +24,7 @@ const SCRIPT_RUN_TIME: Duration = Duration::from_millis(500);
 /// Plasma Bigscreen is the desktop, so it shows when no app window is open.
 /// The shortcut of the Home key toggles the home screen, and Bigscreen
 /// reports no state, so a toggle could hide the home screen instead.
-pub async fn minimize_windows(runtime_dir: &Path) {
+pub(crate) async fn minimize_windows(runtime_dir: &Path) {
     let path = runtime_dir.join(format!("{SCRIPT_NAME}.js"));
     if let Err(error) = tokio::fs::write(&path, MINIMIZE_SCRIPT).await {
         tracing::warn!("cannot write the KWin script {}: {error}", path.display());
@@ -33,36 +35,24 @@ pub async fn minimize_windows(runtime_dir: &Path) {
     let script_path = path.display().to_string();
     let loaded = kwin_scripting(&["loadScript", "ss", &script_path, SCRIPT_NAME]).await;
     // busctl prints the answer as its type and value, for example "i 3".
-    let script_id = loaded
-        .as_deref()
-        .and_then(|answer| answer.split_whitespace().nth(1))
-        .filter(|id| id.chars().all(|c| c.is_ascii_digit()));
+    let script_id = loaded.as_deref().and_then(|answer| answer.split_whitespace().nth(1)).filter(|id| id.chars().all(|c| c.is_ascii_digit()));
     if let Some(script_id) = script_id {
         let object = format!("/Scripting/Script{script_id}");
-        busctl(&[
-            "call",
-            "org.kde.KWin",
-            &object,
-            "org.kde.kwin.Script",
-            "run",
-        ])
-        .await;
+        busctl(&["call", "org.kde.KWin", &object, "org.kde.kwin.Script", "run"]).await;
         tokio::time::sleep(SCRIPT_RUN_TIME).await;
     }
     unload_script().await;
-    let _ = tokio::fs::remove_file(&path).await;
+    if let Err(error) = tokio::fs::remove_file(&path).await {
+        tracing::debug!("cannot remove {}: {error}", path.display());
+    }
 }
 
 /// Ends a Flatpak app with all its processes.
-pub async fn kill_flatpak(app_id: &str) {
-    match Command::new("flatpak")
-        .args(["kill", app_id])
-        .status()
-        .await
-    {
-        Ok(status) if status.success() => {}
-        Ok(status) => tracing::warn!("flatpak kill {app_id} failed: {status}"),
-        Err(error) => tracing::warn!("cannot run flatpak: {error}"),
+pub(crate) async fn kill_flatpak(app_id: &str) {
+    match process::run(Command::new("flatpak").args(["kill", app_id])).await {
+        Ok(output) if output.status.success() => {}
+        Ok(output) => tracing::warn!("flatpak kill {app_id} failed: {}: {}", output.status, String::from_utf8_lossy(&output.stderr).trim()),
+        Err(error) => tracing::warn!("{error}"),
     }
 }
 
@@ -72,23 +62,13 @@ async fn unload_script() {
 
 /// Calls a method of the scripting interface of KWin.
 async fn kwin_scripting(method_and_arguments: &[&str]) -> Option<String> {
-    let mut args = vec![
-        "call",
-        "org.kde.KWin",
-        "/Scripting",
-        "org.kde.kwin.Scripting",
-    ];
+    let mut args = vec!["call", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting"];
     args.extend_from_slice(method_and_arguments);
     busctl(&args).await
 }
 
 /// Runs busctl on the session bus and returns its output.
 async fn busctl(args: &[&str]) -> Option<String> {
-    let output = Command::new("busctl")
-        .arg("--user")
-        .args(args)
-        .output()
-        .await
-        .ok()?;
+    let output = process::run(Command::new("busctl").arg("--user").args(args)).await.inspect_err(|error| tracing::warn!("{error}")).ok()?;
     Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }

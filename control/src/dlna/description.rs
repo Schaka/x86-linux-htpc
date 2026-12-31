@@ -6,33 +6,29 @@
 
 use super::xml::escape;
 
-pub const DEVICE_TYPE: &str = "urn:schemas-upnp-org:device:MediaRenderer:1";
+pub(super) const DEVICE_TYPE: &str = "urn:schemas-upnp-org:device:MediaRenderer:1";
 
 /// The formats that the players take. mpv plays nearly all formats, so the
 /// list starts with the wildcard, and names the common formats for control
 /// points that look for a match.
-pub const SINK_PROTOCOLS: &str = "http-get:*:*:*,http-get:*:video/mp4:*,http-get:*:video/x-matroska:*,\
+pub(super) const SINK_PROTOCOLS: &str = "http-get:*:*:*,http-get:*:video/mp4:*,http-get:*:video/x-matroska:*,\
 http-get:*:video/webm:*,http-get:*:video/mpeg:*,http-get:*:video/mp2t:*,http-get:*:video/quicktime:*,\
 http-get:*:application/vnd.apple.mpegurl:*,http-get:*:audio/mpeg:*,http-get:*:audio/flac:*,\
 http-get:*:audio/mp4:*,http-get:*:audio/ogg:*,http-get:*:audio/wav:*";
 
 /// The UPnP services of the renderer
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Service {
+pub(super) enum Service {
     AvTransport,
     RenderingControl,
     ConnectionManager,
 }
 
 impl Service {
-    pub const ALL: [Service; 3] = [
-        Service::AvTransport,
-        Service::RenderingControl,
-        Service::ConnectionManager,
-    ];
+    pub(super) const ALL: [Service; 3] = [Service::AvTransport, Service::RenderingControl, Service::ConnectionManager];
 
     /// The short name of the service in the paths and in the service ID
-    pub fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         match self {
             Service::AvTransport => "AVTransport",
             Service::RenderingControl => "RenderingControl",
@@ -41,7 +37,7 @@ impl Service {
     }
 
     /// The service type
-    pub fn urn(self) -> &'static str {
+    pub(super) fn urn(self) -> &'static str {
         match self {
             Service::AvTransport => "urn:schemas-upnp-org:service:AVTransport:1",
             Service::RenderingControl => "urn:schemas-upnp-org:service:RenderingControl:1",
@@ -50,7 +46,7 @@ impl Service {
     }
 
     /// The service description (SCPD)
-    pub fn description(self) -> String {
+    pub(super) fn description(self) -> String {
         match self {
             Service::AvTransport => av_transport(),
             Service::RenderingControl => rendering_control(),
@@ -59,7 +55,7 @@ impl Service {
     }
 }
 
-pub fn device(name: &str, udn: &str) -> String {
+pub(super) fn device(name: &str, udn: &str) -> String {
     let services: String = Service::ALL
         .iter()
         .map(|service| {
@@ -102,30 +98,15 @@ struct Variable {
 }
 
 const fn var(name: &'static str, kind: &'static str) -> Variable {
-    Variable {
-        name,
-        kind,
-        events: false,
-        allowed: &[],
-    }
+    Variable { name, kind, events: false, allowed: &[] }
 }
 
 const fn allowed(name: &'static str, values: &'static [&'static str]) -> Variable {
-    Variable {
-        name,
-        kind: "string",
-        events: false,
-        allowed: values,
-    }
+    Variable { name, kind: "string", events: false, allowed: values }
 }
 
 const fn evented(name: &'static str) -> Variable {
-    Variable {
-        name,
-        kind: "string",
-        events: true,
-        allowed: &[],
-    }
+    Variable { name, kind: "string", events: true, allowed: &[] }
 }
 
 /// An action: its name, and its arguments as (name, out, state variable)
@@ -150,10 +131,7 @@ fn scpd(actions: &[Action], variables: &[Variable]) -> String {
     xml.push_str("</actionList><serviceStateTable>");
     for v in variables {
         let events = if v.events { "yes" } else { "no" };
-        xml.push_str(&format!(
-            "<stateVariable sendEvents=\"{events}\"><name>{}</name><dataType>{}</dataType>",
-            v.name, v.kind
-        ));
+        xml.push_str(&format!("<stateVariable sendEvents=\"{events}\"><name>{}</name><dataType>{}</dataType>", v.name, v.kind));
         if !v.allowed.is_empty() {
             xml.push_str("<allowedValueList>");
             for value in v.allowed {
@@ -169,129 +147,88 @@ fn scpd(actions: &[Action], variables: &[Variable]) -> String {
 
 const INSTANCE: (&str, bool, &str) = ("InstanceID", false, "A_ARG_TYPE_InstanceID");
 
+const AV_TRANSPORT_ACTIONS: &[Action] = &[
+    ("SetAVTransportURI", &[INSTANCE, ("CurrentURI", false, "AVTransportURI"), ("CurrentURIMetaData", false, "AVTransportURIMetaData")]),
+    (
+        "GetMediaInfo",
+        &[
+            INSTANCE,
+            ("NrTracks", true, "NumberOfTracks"),
+            ("MediaDuration", true, "CurrentMediaDuration"),
+            ("CurrentURI", true, "AVTransportURI"),
+            ("CurrentURIMetaData", true, "AVTransportURIMetaData"),
+            ("NextURI", true, "NextAVTransportURI"),
+            ("NextURIMetaData", true, "NextAVTransportURIMetaData"),
+            ("PlayMedium", true, "PlaybackStorageMedium"),
+            ("RecordMedium", true, "RecordStorageMedium"),
+            ("WriteStatus", true, "RecordMediumWriteStatus"),
+        ],
+    ),
+    (
+        "GetTransportInfo",
+        &[INSTANCE, ("CurrentTransportState", true, "TransportState"), ("CurrentTransportStatus", true, "TransportStatus"), ("CurrentSpeed", true, "TransportPlaySpeed")],
+    ),
+    (
+        "GetPositionInfo",
+        &[
+            INSTANCE,
+            ("Track", true, "CurrentTrack"),
+            ("TrackDuration", true, "CurrentTrackDuration"),
+            ("TrackMetaData", true, "CurrentTrackMetaData"),
+            ("TrackURI", true, "CurrentTrackURI"),
+            ("RelTime", true, "RelativeTimePosition"),
+            ("AbsTime", true, "AbsoluteTimePosition"),
+            ("RelCount", true, "RelativeCounterPosition"),
+            ("AbsCount", true, "AbsoluteCounterPosition"),
+        ],
+    ),
+    (
+        "GetDeviceCapabilities",
+        &[INSTANCE, ("PlayMedia", true, "PossiblePlaybackStorageMedia"), ("RecMedia", true, "PossibleRecordStorageMedia"), ("RecQualityModes", true, "PossibleRecordQualityModes")],
+    ),
+    ("GetTransportSettings", &[INSTANCE, ("PlayMode", true, "CurrentPlayMode"), ("RecQualityMode", true, "CurrentRecordQualityMode")]),
+    ("GetCurrentTransportActions", &[INSTANCE, ("Actions", true, "CurrentTransportActions")]),
+    ("Stop", &[INSTANCE]),
+    ("Play", &[INSTANCE, ("Speed", false, "TransportPlaySpeed")]),
+    ("Pause", &[INSTANCE]),
+    ("Seek", &[INSTANCE, ("Unit", false, "A_ARG_TYPE_SeekMode"), ("Target", false, "A_ARG_TYPE_SeekTarget")]),
+];
+
+const AV_TRANSPORT_VARIABLES: &[Variable] = &[
+    allowed("TransportState", &["STOPPED", "PLAYING", "PAUSED_PLAYBACK", "TRANSITIONING", "NO_MEDIA_PRESENT"]),
+    allowed("TransportStatus", &["OK", "ERROR_OCCURRED"]),
+    allowed("TransportPlaySpeed", &["1"]),
+    allowed("PlaybackStorageMedium", &["NONE", "NETWORK"]),
+    allowed("RecordStorageMedium", &["NOT_IMPLEMENTED"]),
+    var("PossiblePlaybackStorageMedia", "string"),
+    var("PossibleRecordStorageMedia", "string"),
+    var("PossibleRecordQualityModes", "string"),
+    allowed("RecordMediumWriteStatus", &["NOT_IMPLEMENTED"]),
+    allowed("CurrentPlayMode", &["NORMAL"]),
+    allowed("CurrentRecordQualityMode", &["NOT_IMPLEMENTED"]),
+    var("NumberOfTracks", "ui4"),
+    var("CurrentTrack", "ui4"),
+    var("CurrentTrackDuration", "string"),
+    var("CurrentMediaDuration", "string"),
+    var("CurrentTrackMetaData", "string"),
+    var("CurrentTrackURI", "string"),
+    var("AVTransportURI", "string"),
+    var("AVTransportURIMetaData", "string"),
+    var("NextAVTransportURI", "string"),
+    var("NextAVTransportURIMetaData", "string"),
+    var("RelativeTimePosition", "string"),
+    var("AbsoluteTimePosition", "string"),
+    var("RelativeCounterPosition", "i4"),
+    var("AbsoluteCounterPosition", "i4"),
+    var("CurrentTransportActions", "string"),
+    evented("LastChange"),
+    allowed("A_ARG_TYPE_SeekMode", &["REL_TIME", "ABS_TIME", "TRACK_NR"]),
+    var("A_ARG_TYPE_SeekTarget", "string"),
+    var("A_ARG_TYPE_InstanceID", "ui4"),
+];
+
 fn av_transport() -> String {
-    let actions: &[Action] = &[
-        (
-            "SetAVTransportURI",
-            &[
-                INSTANCE,
-                ("CurrentURI", false, "AVTransportURI"),
-                ("CurrentURIMetaData", false, "AVTransportURIMetaData"),
-            ],
-        ),
-        (
-            "GetMediaInfo",
-            &[
-                INSTANCE,
-                ("NrTracks", true, "NumberOfTracks"),
-                ("MediaDuration", true, "CurrentMediaDuration"),
-                ("CurrentURI", true, "AVTransportURI"),
-                ("CurrentURIMetaData", true, "AVTransportURIMetaData"),
-                ("NextURI", true, "NextAVTransportURI"),
-                ("NextURIMetaData", true, "NextAVTransportURIMetaData"),
-                ("PlayMedium", true, "PlaybackStorageMedium"),
-                ("RecordMedium", true, "RecordStorageMedium"),
-                ("WriteStatus", true, "RecordMediumWriteStatus"),
-            ],
-        ),
-        (
-            "GetTransportInfo",
-            &[
-                INSTANCE,
-                ("CurrentTransportState", true, "TransportState"),
-                ("CurrentTransportStatus", true, "TransportStatus"),
-                ("CurrentSpeed", true, "TransportPlaySpeed"),
-            ],
-        ),
-        (
-            "GetPositionInfo",
-            &[
-                INSTANCE,
-                ("Track", true, "CurrentTrack"),
-                ("TrackDuration", true, "CurrentTrackDuration"),
-                ("TrackMetaData", true, "CurrentTrackMetaData"),
-                ("TrackURI", true, "CurrentTrackURI"),
-                ("RelTime", true, "RelativeTimePosition"),
-                ("AbsTime", true, "AbsoluteTimePosition"),
-                ("RelCount", true, "RelativeCounterPosition"),
-                ("AbsCount", true, "AbsoluteCounterPosition"),
-            ],
-        ),
-        (
-            "GetDeviceCapabilities",
-            &[
-                INSTANCE,
-                ("PlayMedia", true, "PossiblePlaybackStorageMedia"),
-                ("RecMedia", true, "PossibleRecordStorageMedia"),
-                ("RecQualityModes", true, "PossibleRecordQualityModes"),
-            ],
-        ),
-        (
-            "GetTransportSettings",
-            &[
-                INSTANCE,
-                ("PlayMode", true, "CurrentPlayMode"),
-                ("RecQualityMode", true, "CurrentRecordQualityMode"),
-            ],
-        ),
-        (
-            "GetCurrentTransportActions",
-            &[INSTANCE, ("Actions", true, "CurrentTransportActions")],
-        ),
-        ("Stop", &[INSTANCE]),
-        ("Play", &[INSTANCE, ("Speed", false, "TransportPlaySpeed")]),
-        ("Pause", &[INSTANCE]),
-        (
-            "Seek",
-            &[
-                INSTANCE,
-                ("Unit", false, "A_ARG_TYPE_SeekMode"),
-                ("Target", false, "A_ARG_TYPE_SeekTarget"),
-            ],
-        ),
-    ];
-    let variables = [
-        allowed(
-            "TransportState",
-            &[
-                "STOPPED",
-                "PLAYING",
-                "PAUSED_PLAYBACK",
-                "TRANSITIONING",
-                "NO_MEDIA_PRESENT",
-            ],
-        ),
-        allowed("TransportStatus", &["OK", "ERROR_OCCURRED"]),
-        allowed("TransportPlaySpeed", &["1"]),
-        allowed("PlaybackStorageMedium", &["NONE", "NETWORK"]),
-        allowed("RecordStorageMedium", &["NOT_IMPLEMENTED"]),
-        var("PossiblePlaybackStorageMedia", "string"),
-        var("PossibleRecordStorageMedia", "string"),
-        var("PossibleRecordQualityModes", "string"),
-        allowed("RecordMediumWriteStatus", &["NOT_IMPLEMENTED"]),
-        allowed("CurrentPlayMode", &["NORMAL"]),
-        allowed("CurrentRecordQualityMode", &["NOT_IMPLEMENTED"]),
-        var("NumberOfTracks", "ui4"),
-        var("CurrentTrack", "ui4"),
-        var("CurrentTrackDuration", "string"),
-        var("CurrentMediaDuration", "string"),
-        var("CurrentTrackMetaData", "string"),
-        var("CurrentTrackURI", "string"),
-        var("AVTransportURI", "string"),
-        var("AVTransportURIMetaData", "string"),
-        var("NextAVTransportURI", "string"),
-        var("NextAVTransportURIMetaData", "string"),
-        var("RelativeTimePosition", "string"),
-        var("AbsoluteTimePosition", "string"),
-        var("RelativeCounterPosition", "i4"),
-        var("AbsoluteCounterPosition", "i4"),
-        var("CurrentTransportActions", "string"),
-        evented("LastChange"),
-        allowed("A_ARG_TYPE_SeekMode", &["REL_TIME", "ABS_TIME", "TRACK_NR"]),
-        var("A_ARG_TYPE_SeekTarget", "string"),
-        var("A_ARG_TYPE_InstanceID", "ui4"),
-    ];
-    scpd(actions, &variables)
+    scpd(AV_TRANSPORT_ACTIONS, AV_TRANSPORT_VARIABLES)
 }
 
 /// The service has no actions. Home Assistant needs the service for a
@@ -305,17 +242,8 @@ fn rendering_control() -> String {
 
 fn connection_manager() -> String {
     let actions: &[Action] = &[
-        (
-            "GetProtocolInfo",
-            &[
-                ("Source", true, "SourceProtocolInfo"),
-                ("Sink", true, "SinkProtocolInfo"),
-            ],
-        ),
-        (
-            "GetCurrentConnectionIDs",
-            &[("ConnectionIDs", true, "CurrentConnectionIDs")],
-        ),
+        ("GetProtocolInfo", &[("Source", true, "SourceProtocolInfo"), ("Sink", true, "SinkProtocolInfo")]),
+        ("GetCurrentConnectionIDs", &[("ConnectionIDs", true, "CurrentConnectionIDs")]),
         (
             "GetCurrentConnectionInfo",
             &[
@@ -323,11 +251,7 @@ fn connection_manager() -> String {
                 ("RcsID", true, "A_ARG_TYPE_RcsID"),
                 ("AVTransportID", true, "A_ARG_TYPE_AVTransportID"),
                 ("ProtocolInfo", true, "A_ARG_TYPE_ProtocolInfo"),
-                (
-                    "PeerConnectionManager",
-                    true,
-                    "A_ARG_TYPE_ConnectionManager",
-                ),
+                ("PeerConnectionManager", true, "A_ARG_TYPE_ConnectionManager"),
                 ("PeerConnectionID", true, "A_ARG_TYPE_ConnectionID"),
                 ("Direction", true, "A_ARG_TYPE_Direction"),
                 ("Status", true, "A_ARG_TYPE_ConnectionStatus"),
@@ -338,16 +262,7 @@ fn connection_manager() -> String {
         evented("SourceProtocolInfo"),
         evented("SinkProtocolInfo"),
         evented("CurrentConnectionIDs"),
-        allowed(
-            "A_ARG_TYPE_ConnectionStatus",
-            &[
-                "OK",
-                "ContentFormatMismatch",
-                "InsufficientBandwidth",
-                "UnreliableChannel",
-                "Unknown",
-            ],
-        ),
+        allowed("A_ARG_TYPE_ConnectionStatus", &["OK", "ContentFormatMismatch", "InsufficientBandwidth", "UnreliableChannel", "Unknown"]),
         var("A_ARG_TYPE_ConnectionManager", "string"),
         allowed("A_ARG_TYPE_Direction", &["Input", "Output"]),
         var("A_ARG_TYPE_ProtocolInfo", "string"),

@@ -14,12 +14,12 @@ import sys
 def has_login(path):
     try:
         with open(path, encoding="utf-8") as file:
-            profiles = json.load(file).get("users", [])
+            profiles = json.load(file).get("users") or []
     except (OSError, ValueError):
         return False
     return any(credential.get("AccessToken")
                for profile in profiles
-               for credential in profile.get("credentials", []))
+               for credential in profile.get("credentials") or [])
 
 
 if __name__ == "__main__":

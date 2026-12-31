@@ -8,8 +8,8 @@ description: Use when you add or change a script, a program, a patch or a config
 ## Rules
 
 1. Write for a human reader first. Use clear names for functions and variables, and short functions with one job each.
-2. A comment explains why the code does something: a hardware limit, a bug in another project, a choice between two ways. The code shows what it does. If the code needs a comment to explain what it does, change the code instead.
-3. Do not write comments about the history, for example "changed from X" or "this used to be". Git keeps the history.
+2. A comment explains why the code does something: a hardware limit, a bug in another project, a choice between two ways. [AGENTS.md](../../../AGENTS.md) has the rules for comments, for the size limits and for the home of each kind of logic.
+3. Keep one rule in one place. Call the function that exists.
 4. Write comments in simple English. Load the skill `simple-english`.
 5. Write no personal data into code or configuration: no addresses, host names, user names or passwords. Read such values from `/etc/x86-linux-htpc/htpc.conf` through the functions in `lib/`.
 6. Keep distribution-specific code in `lib/` and in the package lists of the components. [docs/distributions.md](../../../docs/distributions.md) has the rules.
@@ -24,6 +24,10 @@ description: Use when you add or change a script, a program, a patch or a config
 4. Use the message functions of `lib/` instead of `echo` for messages to the user.
 5. Make sure that `shellcheck` reports no problems.
 
+## Rust
+
+Load the skill `rust`, and read `PROJECT.md` beside it.
+
 ## Other languages
 
 1. Python: use the standard library first. For a dependency, use a package of the distribution.
@@ -33,5 +37,5 @@ description: Use when you add or change a script, a program, a patch or a config
 ## Before you finish
 
 1. Run `shellcheck` on each changed shell script.
-2. If `tools/check-repo.sh` exists, run it.
+2. Run `tools/check-repo.sh`.
 3. If you have a test machine, run the `check.sh` of each changed component on it. Otherwise say in the commit message that the change is not tested on hardware.

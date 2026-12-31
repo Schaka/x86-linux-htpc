@@ -187,6 +187,14 @@ class StandaloneRouteTest(PowerTest):
         self.assertTrue(self.power.act("off"))
         self.assertTrue(self.marked("off"))
 
+    def test_an_empty_or_missing_port_is_the_default(self):
+        for config, calls in (({"CONTROL_API_PORT": ""}, 1), ({}, 1), ({"CONTROL_API_PORT": "x"}, 0)):
+            with mock.patch.object(self.power, "post") as post:
+                self.power.stop_media(config)
+            self.assertEqual(post.call_count, calls, config)
+            if calls:
+                self.assertIn(":8780/", post.call_args.args[0])
+
     def test_stop_media_can_be_turned_off(self):
         server = Server(204)
         self.addCleanup(server.close)

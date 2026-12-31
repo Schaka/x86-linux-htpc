@@ -3,10 +3,10 @@
 //! as a Status and sends it the play keys. The controller decides which
 //! player gets a command.
 
-pub mod jellyfin;
-pub mod kodi;
-pub mod mpv;
-pub mod youtube;
+pub(crate) mod jellyfin;
+pub(crate) mod kodi;
+pub(crate) mod mpv;
+pub(crate) mod youtube;
 
 use std::time::Duration;
 
@@ -18,8 +18,5 @@ const PORT_CHECK_TIMEOUT: Duration = Duration::from_millis(300);
 
 /// True when a program listens on this port of localhost
 async fn port_open(port: u16) -> bool {
-    matches!(
-        tokio::time::timeout(PORT_CHECK_TIMEOUT, TcpStream::connect(("127.0.0.1", port))).await,
-        Ok(Ok(_))
-    )
+    matches!(tokio::time::timeout(PORT_CHECK_TIMEOUT, TcpStream::connect(("127.0.0.1", port))).await, Ok(Ok(_)))
 }
