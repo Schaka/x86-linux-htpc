@@ -7,7 +7,7 @@ PartOf=graphical-session.target
 [Service]
 # Without a login, the shim only waits for a prompt that nobody sees. The
 # login comes from components/jellyfin-mpv-shim/login.sh.
-ExecCondition=/usr/bin/grep -q AccessToken %h/.config/jellyfin-mpv-shim/users.json
+ExecCondition=/usr/bin/python3 /usr/local/libexec/x86-linux-htpc/shim-has-login.py %h/.config/jellyfin-mpv-shim/users.json
 ExecStart=%h/.local/bin/jellyfin-mpv-shim
 Restart=on-failure
 RestartSec=5

@@ -230,6 +230,8 @@ fi
 install_mpv_options
 install_shim_options
 install_launcher_entry
+# The service asks the same program as login.sh and check.sh.
+install_file "${component_dir}/has-login.py" /usr/local/libexec/x86-linux-htpc/shim-has-login.py
 enable_user_service "${component_dir}/files/jellyfin-mpv-shim.service"
 
 # A running session gets the new options at once. Without a session, the
