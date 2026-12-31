@@ -25,7 +25,7 @@ async fn run_within(command: &mut Command, limit: Duration) -> Result<Output> {
     tokio::time::timeout(limit, command.output())
         .await
         .map_err(|_elapsed| Error::player(format!("{program} did not end in {limit:?}.")))?
-        .map_err(|error| Error::player(format!("cannot run {program}: {error}")))
+        .map_err(|error| Error::player(format!("Cannot run {program}: {error}")))
 }
 
 #[cfg(test)]
@@ -49,6 +49,6 @@ mod tests {
     #[tokio::test]
     async fn names_a_program_that_does_not_exist() {
         let error = run(&mut Command::new("htpc-no-such-program")).await.unwrap_err();
-        assert!(error.message.contains("cannot run htpc-no-such-program"), "{error}");
+        assert!(error.message.contains("Cannot run htpc-no-such-program"), "{error}");
     }
 }
