@@ -19,11 +19,11 @@ const PORT: u16 = 9090;
 const TIMEOUT: Duration = Duration::from_secs(3);
 const REQUEST_ID: i64 = 1;
 
-pub async fn running() -> bool {
+pub(crate) async fn running() -> bool {
     super::port_open(PORT).await
 }
 
-pub async fn call(method: &str, params: Value) -> Result<Value> {
+pub(crate) async fn call(method: &str, params: Value) -> Result<Value> {
     tokio::time::timeout(TIMEOUT, call_without_timeout(method, params)).await.map_err(|_| Error::player("Kodi did not answer in time."))?
 }
 
@@ -66,7 +66,7 @@ async fn required_player() -> Result<i64> {
 }
 
 /// The media that Kodi plays, or None in the menus
-pub async fn status() -> Result<Option<Status>> {
+pub(crate) async fn status() -> Result<Option<Status>> {
     let Some(player) = active_player().await? else {
         return Ok(None);
     };
@@ -86,31 +86,31 @@ pub async fn status() -> Result<Option<Status>> {
     }))
 }
 
-pub async fn open(file: &str) -> Result<()> {
+pub(crate) async fn open(file: &str) -> Result<()> {
     call("Player.Open", json!({"item": {"file": file}})).await?;
     Ok(())
 }
 
-pub async fn set_paused(paused: bool) -> Result<()> {
+pub(crate) async fn set_paused(paused: bool) -> Result<()> {
     let player = required_player().await?;
     call("Player.PlayPause", json!({"playerid": player, "play": !paused})).await?;
     Ok(())
 }
 
-pub async fn stop() -> Result<()> {
+pub(crate) async fn stop() -> Result<()> {
     let player = required_player().await?;
     call("Player.Stop", json!({"playerid": player})).await?;
     Ok(())
 }
 
-pub async fn seek(position: f64) -> Result<()> {
+pub(crate) async fn seek(position: f64) -> Result<()> {
     let player = required_player().await?;
     call("Player.Seek", json!({"playerid": player, "value": {"time": kodi_time(position)}})).await?;
     Ok(())
 }
 
 /// Kodi then exits, and its launcher switches back to Plasma.
-pub async fn quit() -> Result<()> {
+pub(crate) async fn quit() -> Result<()> {
     call("Application.Quit", json!({})).await?;
     Ok(())
 }
@@ -118,7 +118,7 @@ pub async fn quit() -> Result<()> {
 /// The address of a Jellyfin item in the add-on "Jellyfin for Kodi". The
 /// add-on starts at the position of the parameter timestamp, in seconds.
 /// Without it, the add-on starts at the beginning.
-pub fn jellyfin_addon_file(item_id: &str, start: Option<f64>) -> String {
+pub(crate) fn jellyfin_addon_file(item_id: &str, start: Option<f64>) -> String {
     let id = item_id.replace('-', "");
     match start.filter(|start| *start >= 1.0) {
         Some(start) => format!("plugin://plugin.video.jellyfin/?mode=play&id={id}&timestamp={}", start as u64),

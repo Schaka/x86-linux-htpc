@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::dlna::xml::element_text;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Identity {
+pub(super) struct Identity {
     pub name: String,
     /// With the prefix `uuid:`
     pub udn: String,
@@ -18,17 +18,17 @@ pub struct Identity {
 
 impl Identity {
     /// The identity in the description of a DIAL device
-    pub fn from_description(xml: &str) -> Option<Identity> {
+    pub(super) fn from_description(xml: &str) -> Option<Identity> {
         Identity::checked(Identity { name: element_text(xml, "friendlyName")?, udn: element_text(xml, "UDN")? })
     }
 
     /// The identity in a saved file. A file with wrong content gives None.
-    pub fn load(file: &Path) -> Option<Identity> {
+    pub(super) fn load(file: &Path) -> Option<Identity> {
         let text = std::fs::read_to_string(file).ok()?;
         Identity::checked(serde_json::from_str(&text).ok()?)
     }
 
-    pub fn save(&self, file: &Path) -> std::io::Result<()> {
+    pub(super) fn save(&self, file: &Path) -> std::io::Result<()> {
         if let Some(folder) = file.parent() {
             std::fs::create_dir_all(folder)?;
         }

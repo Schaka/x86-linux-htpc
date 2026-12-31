@@ -5,7 +5,7 @@
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ErrorKind {
+pub(crate) enum ErrorKind {
     /// The request has a value that is not valid
     BadRequest,
     NotFound,
@@ -21,7 +21,7 @@ pub enum ErrorKind {
 
 impl ErrorKind {
     /// The fixed code for scripts in the answer of the API
-    pub fn code(self) -> &'static str {
+    pub(crate) fn code(self) -> &'static str {
         match self {
             ErrorKind::BadRequest => "bad_request",
             ErrorKind::NotFound => "not_found",
@@ -34,40 +34,40 @@ impl ErrorKind {
 }
 
 #[derive(Debug)]
-pub struct Error {
+pub(crate) struct Error {
     pub kind: ErrorKind,
     /// A sentence for a person
     pub message: String,
 }
 
-pub type Result<T> = std::result::Result<T, Error>;
+pub(crate) type Result<T> = std::result::Result<T, Error>;
 
 impl Error {
-    pub fn new(kind: ErrorKind, message: impl Into<String>) -> Error {
+    pub(crate) fn new(kind: ErrorKind, message: impl Into<String>) -> Error {
         Error { kind, message: message.into() }
     }
 
-    pub fn bad_request(message: impl Into<String>) -> Error {
+    pub(crate) fn bad_request(message: impl Into<String>) -> Error {
         Error::new(ErrorKind::BadRequest, message)
     }
 
-    pub fn not_found(message: impl Into<String>) -> Error {
+    pub(crate) fn not_found(message: impl Into<String>) -> Error {
         Error::new(ErrorKind::NotFound, message)
     }
 
-    pub fn not_installed(message: impl Into<String>) -> Error {
+    pub(crate) fn not_installed(message: impl Into<String>) -> Error {
         Error::new(ErrorKind::NotInstalled, message)
     }
 
-    pub fn offline(message: impl Into<String>) -> Error {
+    pub(crate) fn offline(message: impl Into<String>) -> Error {
         Error::new(ErrorKind::Offline, message)
     }
 
-    pub fn nothing_plays() -> Error {
+    pub(crate) fn nothing_plays() -> Error {
         Error::new(ErrorKind::NothingPlays, "No player plays media.")
     }
 
-    pub fn player(message: impl Into<String>) -> Error {
+    pub(crate) fn player(message: impl Into<String>) -> Error {
         Error::new(ErrorKind::Player, message)
     }
 }

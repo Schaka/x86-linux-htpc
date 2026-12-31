@@ -9,8 +9,8 @@
 //! for it.
 
 mod description;
-pub mod ssdp;
-pub mod xml;
+pub(crate) mod ssdp;
+pub(crate) mod xml;
 
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -50,7 +50,7 @@ const AVT_EVENT_NAMESPACE: &str = "urn:schemas-upnp-org:metadata-1-0/AVT/";
 
 static NOTIFY: LazyLock<Method> = LazyLock::new(|| Method::from_bytes(b"NOTIFY").expect("NOTIFY is a valid method"));
 
-pub struct Dlna {
+pub(crate) struct Dlna {
     controller: Arc<Controller>,
     pub udn: String,
     pub name: String,
@@ -157,7 +157,7 @@ struct Subscriber {
 type Arguments = Vec<(&'static str, String)>;
 
 impl Dlna {
-    pub fn new(controller: Arc<Controller>) -> Arc<Dlna> {
+    pub(crate) fn new(controller: Arc<Controller>) -> Arc<Dlna> {
         Arc::new(Dlna {
             udn: format!("uuid:{}", stable_uuid("dlna")),
             name: controller.config.name.clone(),
@@ -169,7 +169,7 @@ impl Dlna {
         })
     }
 
-    pub fn router(self: &Arc<Self>) -> Router {
+    pub(crate) fn router(self: &Arc<Self>) -> Router {
         let router = Router::new().route("/dlna/device.xml", get(|State(dlna): State<Arc<Dlna>>| async move { xml_response(description::device(&dlna.name, &dlna.udn)) }));
         Service::ALL
             .into_iter()
@@ -190,7 +190,7 @@ impl Dlna {
     /// Sends an event to the subscribers of AVTransport when the media or
     /// the state changes. The position changes each second, and control
     /// points ask for it with GetPositionInfo.
-    pub async fn send_events_forever(self: Arc<Self>) {
+    pub(crate) async fn send_events_forever(self: Arc<Self>) {
         let mut updates = self.controller.subscribe();
         let mut last: Option<Status> = None;
         loop {
@@ -556,7 +556,7 @@ fn is_audio_item(metadata: &str) -> bool {
     element_text(metadata, "class").is_some_and(|class| class.starts_with("object.item.audioItem"))
 }
 
-pub fn xml_response(body: String) -> Response {
+pub(crate) fn xml_response(body: String) -> Response {
     let mut response = body.into_response();
     response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/xml; charset=\"utf-8\""));
     response
@@ -642,7 +642,7 @@ fn random_uuid() -> String {
 /// does not go out on the network.
 ///
 /// The kind keeps the UDNs of different services on this machine apart.
-pub fn stable_uuid(kind: &str) -> String {
+pub(crate) fn stable_uuid(kind: &str) -> String {
     let machine_id = std::fs::read_to_string("/etc/machine-id").unwrap_or_else(|_| "x86-linux-htpc".into());
     let hash = |salt: &str| {
         // FNV-1a, 64 bit

@@ -6,13 +6,13 @@ use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-pub const DEFAULT_CONFIG: &str = "/etc/x86-linux-htpc/htpc.conf";
-pub const DEFAULT_PORT: u16 = 8780;
+pub(crate) const DEFAULT_CONFIG: &str = "/etc/x86-linux-htpc/htpc.conf";
+pub(crate) const DEFAULT_PORT: u16 = 8780;
 const DEFAULT_NAME: &str = "HTPC";
 
 /// The mpv program of jellyfin-mpv-shim, from JELLYFIN_MPV
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum MpvBuild {
+pub(crate) enum MpvBuild {
     /// The mpv package of the distribution
     #[default]
     System,
@@ -21,7 +21,7 @@ pub enum MpvBuild {
 }
 
 #[derive(Clone, Debug)]
-pub struct Config {
+pub(crate) struct Config {
     pub port: u16,
     pub dlna: bool,
     /// Whether phones find VacuumTube with DIAL, from CONTROL_DIAL
@@ -39,7 +39,7 @@ pub struct Config {
 impl Config {
     /// A missing file gives the defaults, because the service also runs
     /// before the setup writes the file.
-    pub fn load(path: &Path) -> Config {
+    pub(crate) fn load(path: &Path) -> Config {
         let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
             Err(error) => {
@@ -79,7 +79,7 @@ impl Config {
 #[cfg(test)]
 impl Config {
     /// The defaults, with a home folder for the files of a test
-    pub fn for_test(home: PathBuf) -> Config {
+    pub(crate) fn for_test(home: PathBuf) -> Config {
         let mut config = Config::from_values(&HashMap::new());
         config.name = "Test HTPC".into();
         config.runtime_dir = home.clone();

@@ -14,7 +14,7 @@ use super::Dial;
 use crate::dlna::ssdp::{Search, parse_search};
 
 /// The search target of DIAL
-pub const DIAL_TARGET: &str = "urn:dial-multiscreen-org:service:dial:1";
+pub(super) const DIAL_TARGET: &str = "urn:dial-multiscreen-org:service:dial:1";
 const GROUP: Ipv4Addr = Ipv4Addr::new(239, 255, 255, 250);
 const SSDP_PORT: u16 = 1900;
 /// How long a search waits for the answers
@@ -23,18 +23,18 @@ const SEARCH_TIME: Duration = Duration::from_millis(800);
 const ERROR_PAUSE: Duration = Duration::from_secs(1);
 /// The USER-AGENT of the own search for VacuumTube. The own search comes
 /// back through the multicast group, and the service must not answer it.
-pub const OWN_SEARCH_AGENT: &str = "htpc-control-internal-search";
+pub(super) const OWN_SEARCH_AGENT: &str = "htpc-control-internal-search";
 
 /// The address of the SSDP group of the network. The search for VacuumTube
 /// goes there.
-pub fn group_address() -> SocketAddr {
+pub(super) fn group_address() -> SocketAddr {
     SocketAddr::V4(SocketAddrV4::new(GROUP, SSDP_PORT))
 }
 
 /// Sends the DIAL search to the address and returns the base address of the
 /// DIAL server of VacuumTube, for example `http://192.0.2.1:40000`. None
 /// means that VacuumTube does not answer, so it does not run.
-pub async fn search_vacuumtube(address: SocketAddr) -> Option<String> {
+pub(super) async fn search_vacuumtube(address: SocketAddr) -> Option<String> {
     let socket = UdpSocket::bind("0.0.0.0:0").await.ok()?;
     let search = format!(
         "M-SEARCH * HTTP/1.1\r\nHOST: {GROUP}:{SSDP_PORT}\r\nMAN: \"ssdp:discover\"\r\n\
@@ -77,13 +77,13 @@ pub(super) fn vacuumtube_base(answer: &str) -> Option<String> {
 
 /// Answers the DIAL searches of phones on the multicast group. The answer
 /// points to the description on the port of the API.
-pub struct DialSsdp {
+pub(crate) struct DialSsdp {
     dial: Arc<Dial>,
     pub(super) socket: UdpSocket,
 }
 
 impl DialSsdp {
-    pub fn bind(dial: Arc<Dial>) -> std::io::Result<DialSsdp> {
+    pub(crate) fn bind(dial: Arc<Dial>) -> std::io::Result<DialSsdp> {
         let any = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, SSDP_PORT));
         DialSsdp::bind_to(dial, any, true)
     }
@@ -103,7 +103,7 @@ impl DialSsdp {
         Ok(DialSsdp { dial, socket: UdpSocket::from_std(socket.into())? })
     }
 
-    pub async fn run(self: Arc<Self>) {
+    pub(crate) async fn run(self: Arc<Self>) {
         let mut buffer = [0u8; 2048];
         loop {
             let (length, peer) = match self.socket.recv_from(&mut buffer).await {
@@ -157,7 +157,7 @@ pub(super) fn search_answer(local: Ipv4Addr, port: u16, udn: &str) -> String {
 }
 
 /// Tells the phones that a device with this UDN leaves the network.
-pub fn send_goodbye(udn: &str) {
+pub(super) fn send_goodbye(udn: &str) {
     let Ok(socket) = StdUdpSocket::bind("0.0.0.0:0") else {
         return;
     };

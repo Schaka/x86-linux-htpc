@@ -24,7 +24,7 @@ mod ssdp;
 #[cfg(test)]
 mod tests;
 
-pub use ssdp::DialSsdp;
+pub(crate) use ssdp::DialSsdp;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -63,7 +63,7 @@ const STATE_WAIT: Duration = Duration::from_secs(12);
 /// Starts VacuumTube. The tests replace it, so they start no program.
 type Starter = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = Result<()>> + Send>> + Send + Sync>;
 
-pub struct Dial {
+pub(crate) struct Dial {
     controller: Arc<Controller>,
     identity: Mutex<Identity>,
     identity_file: PathBuf,
@@ -81,7 +81,7 @@ pub struct Dial {
 }
 
 impl Dial {
-    pub fn new(controller: Arc<Controller>, port: u16) -> Arc<Dial> {
+    pub(crate) fn new(controller: Arc<Controller>, port: u16) -> Arc<Dial> {
         let starter_controller = controller.clone();
         let starter: Starter = Arc::new(move || {
             let controller = starter_controller.clone();
@@ -109,7 +109,7 @@ impl Dial {
         })
     }
 
-    pub fn router(self: &Arc<Self>) -> Router {
+    pub(crate) fn router(self: &Arc<Self>) -> Router {
         Router::new().route("/dial/device.xml", get(device_description)).route("/dial/apps/{app}", get(app_state).post(launch)).with_state(self.clone())
     }
 
@@ -166,7 +166,7 @@ impl Dial {
     /// Reads the identity of VacuumTube at each start of VacuumTube, with no
     /// phone involved. The phone needs the identity at the time when
     /// VacuumTube is closed, so it must be known before then.
-    pub async fn watch_vacuumtube(self: Arc<Self>) {
+    pub(crate) async fn watch_vacuumtube(self: Arc<Self>) {
         let mut status = self.controller.subscribe();
         let mut was_running = false;
         loop {

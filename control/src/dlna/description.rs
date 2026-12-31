@@ -6,29 +6,29 @@
 
 use super::xml::escape;
 
-pub const DEVICE_TYPE: &str = "urn:schemas-upnp-org:device:MediaRenderer:1";
+pub(super) const DEVICE_TYPE: &str = "urn:schemas-upnp-org:device:MediaRenderer:1";
 
 /// The formats that the players take. mpv plays nearly all formats, so the
 /// list starts with the wildcard, and names the common formats for control
 /// points that look for a match.
-pub const SINK_PROTOCOLS: &str = "http-get:*:*:*,http-get:*:video/mp4:*,http-get:*:video/x-matroska:*,\
+pub(super) const SINK_PROTOCOLS: &str = "http-get:*:*:*,http-get:*:video/mp4:*,http-get:*:video/x-matroska:*,\
 http-get:*:video/webm:*,http-get:*:video/mpeg:*,http-get:*:video/mp2t:*,http-get:*:video/quicktime:*,\
 http-get:*:application/vnd.apple.mpegurl:*,http-get:*:audio/mpeg:*,http-get:*:audio/flac:*,\
 http-get:*:audio/mp4:*,http-get:*:audio/ogg:*,http-get:*:audio/wav:*";
 
 /// The UPnP services of the renderer
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Service {
+pub(super) enum Service {
     AvTransport,
     RenderingControl,
     ConnectionManager,
 }
 
 impl Service {
-    pub const ALL: [Service; 3] = [Service::AvTransport, Service::RenderingControl, Service::ConnectionManager];
+    pub(super) const ALL: [Service; 3] = [Service::AvTransport, Service::RenderingControl, Service::ConnectionManager];
 
     /// The short name of the service in the paths and in the service ID
-    pub fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         match self {
             Service::AvTransport => "AVTransport",
             Service::RenderingControl => "RenderingControl",
@@ -37,7 +37,7 @@ impl Service {
     }
 
     /// The service type
-    pub fn urn(self) -> &'static str {
+    pub(super) fn urn(self) -> &'static str {
         match self {
             Service::AvTransport => "urn:schemas-upnp-org:service:AVTransport:1",
             Service::RenderingControl => "urn:schemas-upnp-org:service:RenderingControl:1",
@@ -46,7 +46,7 @@ impl Service {
     }
 
     /// The service description (SCPD)
-    pub fn description(self) -> String {
+    pub(super) fn description(self) -> String {
         match self {
             Service::AvTransport => av_transport(),
             Service::RenderingControl => rendering_control(),
@@ -55,7 +55,7 @@ impl Service {
     }
 }
 
-pub fn device(name: &str, udn: &str) -> String {
+pub(super) fn device(name: &str, udn: &str) -> String {
     let services: String = Service::ALL
         .iter()
         .map(|service| {

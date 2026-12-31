@@ -19,7 +19,7 @@ use tokio_tungstenite::tungstenite::Message;
 use crate::error::{Error, Result};
 use crate::status::{PlayState, Source, Status};
 
-pub const DEBUG_PORT: u16 = 47811;
+pub(crate) const DEBUG_PORT: u16 = 47811;
 const TIMEOUT: Duration = Duration::from_secs(3);
 const OEMBED_TIMEOUT: Duration = Duration::from_secs(5);
 const REQUEST_ID: i64 = 1;
@@ -34,7 +34,7 @@ struct VideoNames {
     author: Option<String>,
 }
 
-pub struct Youtube {
+pub(crate) struct Youtube {
     http: reqwest::Client,
     /// The names of the last video, because the poll asks for them every
     /// few seconds
@@ -42,12 +42,12 @@ pub struct Youtube {
 }
 
 /// True while VacuumTube runs, because only VacuumTube opens the port.
-pub async fn running() -> bool {
+pub(crate) async fn running() -> bool {
     super::port_open(DEBUG_PORT).await
 }
 
 impl Youtube {
-    pub fn new(http: reqwest::Client) -> Youtube {
+    pub(crate) fn new(http: reqwest::Client) -> Youtube {
         Youtube { http, names: Mutex::new(None) }
     }
 
@@ -85,7 +85,7 @@ impl Youtube {
     }
 
     /// The video that plays, or None in the menus
-    pub async fn status(&self) -> Result<Option<Status>> {
+    pub(crate) async fn status(&self) -> Result<Option<Status>> {
         let script = format!(
             r##"(() => {{
               const p = {PLAYER_JS};
@@ -152,25 +152,25 @@ impl Youtube {
         }
     }
 
-    pub async fn pause(&self) -> Result<()> {
+    pub(crate) async fn pause(&self) -> Result<()> {
         self.player_call("p.pauseVideo()").await
     }
 
-    pub async fn resume(&self) -> Result<()> {
+    pub(crate) async fn resume(&self) -> Result<()> {
         self.player_call("p.playVideo()").await
     }
 
-    pub async fn set_paused(&self, paused: bool) -> Result<()> {
+    pub(crate) async fn set_paused(&self, paused: bool) -> Result<()> {
         if paused { self.pause().await } else { self.resume().await }
     }
 
-    pub async fn seek(&self, position: f64) -> Result<()> {
+    pub(crate) async fn seek(&self, position: f64) -> Result<()> {
         self.player_call(&format!("p.seekTo({position}, true)")).await
     }
 
     /// Ends the video and goes back to the start page of YouTube. VacuumTube
     /// keeps running, so the next video starts at once.
-    pub async fn stop(&self) -> Result<()> {
+    pub(crate) async fn stop(&self) -> Result<()> {
         self.player_call(r##"p.stopVideo(); location.hash = "#/""##).await
     }
 }
@@ -194,7 +194,7 @@ fn play_state(state: i64) -> Option<PlayState> {
     }
 }
 
-pub fn watch_url(video_id: &str, start: Option<f64>) -> String {
+pub(crate) fn watch_url(video_id: &str, start: Option<f64>) -> String {
     match start {
         Some(start) if start >= 1.0 => {
             format!("https://www.youtube.com/watch?v={video_id}&t={}s", start as u64)
@@ -205,7 +205,7 @@ pub fn watch_url(video_id: &str, start: Option<f64>) -> String {
 
 /// The video ID of a YouTube address: watch?v=ID, youtu.be/ID, /shorts/ID,
 /// /live/ID or /embed/ID
-pub fn video_id_from_url(url: &Url) -> Option<String> {
+pub(crate) fn video_id_from_url(url: &Url) -> Option<String> {
     let host = url.host_str()?.trim_start_matches("www.").trim_start_matches("m.");
     let mut segments = url.path_segments()?;
     let id = match (host, segments.next()) {
@@ -218,11 +218,11 @@ pub fn video_id_from_url(url: &Url) -> Option<String> {
 }
 
 /// The start time of a YouTube address, for example t=90 or t=90s
-pub fn start_from_url(url: &Url) -> Option<f64> {
+pub(crate) fn start_from_url(url: &Url) -> Option<f64> {
     url.query_pairs().find(|(key, _)| key == "t").and_then(|(_, time)| time.trim_end_matches('s').parse().ok())
 }
 
-pub fn valid_video_id(id: &str) -> bool {
+pub(crate) fn valid_video_id(id: &str) -> bool {
     id.len() == 11 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 

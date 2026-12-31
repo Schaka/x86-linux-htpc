@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! htpc-control: the REST API, the DLNA renderer and the DIAL launcher of
+//! the HTPC.
+//!
+//! The parts, from the outside to the inside:
+//!
+//! - `api`, `dlna` and `dial` take the requests of Home Assistant, the apps
+//!   and the phones.
+//! - `control` decides which player plays and sends it the commands.
+//! - `players`, `apps` and `desktop` talk to the programs on the HTPC.
+//! - `status`, `error` and `config` are the types that all parts share.
+//! - `server` puts the parts together and runs them.
+
+mod api;
+mod apps;
+mod config;
+mod control;
+mod desktop;
+mod dial;
+mod dlna;
+mod error;
+mod players;
+mod server;
+mod status;
+#[cfg(test)]
+mod workflow_tests;
+
+pub use server::{openapi_yaml, serve};

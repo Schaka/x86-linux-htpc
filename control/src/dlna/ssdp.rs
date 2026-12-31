@@ -23,7 +23,7 @@ const MAX_ANSWER_DELAY: Duration = Duration::from_secs(1);
 
 /// The kind of a NOTIFY message
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Announcement {
+pub(crate) enum Announcement {
     /// The renderer is on the network.
     Alive,
     /// The renderer leaves the network.
@@ -41,7 +41,7 @@ impl Announcement {
 
 /// A search request of a control point
 #[derive(Debug, PartialEq, Eq)]
-pub struct Search {
+pub(crate) struct Search {
     pub target: String,
     /// The MX header: the answer can wait up to this many seconds.
     pub max_delay_seconds: u64,
@@ -49,7 +49,7 @@ pub struct Search {
     pub user_agent: Option<String>,
 }
 
-pub struct Ssdp {
+pub(crate) struct Ssdp {
     dlna: Arc<Dlna>,
     http_port: u16,
     socket: UdpSocket,
@@ -59,7 +59,7 @@ pub struct Ssdp {
 }
 
 impl Ssdp {
-    pub fn bind(dlna: Arc<Dlna>, http_port: u16) -> std::io::Result<Ssdp> {
+    pub(crate) fn bind(dlna: Arc<Dlna>, http_port: u16) -> std::io::Result<Ssdp> {
         let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
         socket.set_reuse_address(true)?;
         // Other UPnP programs on the same machine listen on the same port.
@@ -101,7 +101,7 @@ impl Ssdp {
         format!("Linux UPnP/1.0 htpc-control/{}", env!("CARGO_PKG_VERSION"))
     }
 
-    pub async fn run(self: Arc<Self>) {
+    pub(crate) async fn run(self: Arc<Self>) {
         let announcer = self.clone();
         tokio::spawn(async move {
             loop {
@@ -145,7 +145,7 @@ impl Ssdp {
     }
 
     /// Sends the announcement for all targets.
-    pub async fn announce(&self, kind: Announcement) {
+    pub(crate) async fn announce(&self, kind: Announcement) {
         let group = SocketAddr::V4(SocketAddrV4::new(GROUP, PORT));
         let Some(location) = self.location(group) else {
             tracing::debug!("SSDP: no network for the announcement");
@@ -173,7 +173,7 @@ fn answer_delay(peer: SocketAddr, max_delay_seconds: u64) -> Duration {
 }
 
 /// The search of an M-SEARCH request
-pub fn parse_search(text: &str) -> Option<Search> {
+pub(crate) fn parse_search(text: &str) -> Option<Search> {
     let mut lines = text.split("\r\n");
     if !lines.next()?.starts_with("M-SEARCH * HTTP/1.1") {
         return None;

@@ -46,9 +46,9 @@ type SharedController = State<Arc<Controller>>;
         (name = "device", description = "The HTPC and the TV")
     )
 )]
-pub struct ApiDoc;
+pub(crate) struct ApiDoc;
 
-pub fn router(controller: Arc<Controller>) -> Router {
+pub(crate) fn router(controller: Arc<Controller>) -> Router {
     let api = Router::new()
         .route("/status", get(status))
         .route("/apps", get(list_apps))
@@ -68,7 +68,7 @@ pub fn router(controller: Arc<Controller>) -> Router {
 
 /// The answer of the API to a failed request
 #[derive(Debug, Serialize, ToSchema)]
-pub struct ErrorBody {
+pub(crate) struct ErrorBody {
     /// A fixed code for scripts, for example not_installed
     pub error: String,
     /// A sentence for a person
@@ -101,7 +101,7 @@ async fn openapi_json() -> impl IntoResponse {
 }
 
 #[derive(Serialize, ToSchema)]
-pub struct Health {
+pub(crate) struct Health {
     /// Always ok while the service runs
     status: String,
     version: String,
@@ -140,12 +140,12 @@ async fn launch_app(State(controller): SharedController, Path(id): Path<String>)
 
 /// The player that the request started
 #[derive(Serialize, ToSchema)]
-pub struct Started {
+pub(crate) struct Started {
     source: Source,
 }
 
 #[derive(Deserialize, ToSchema)]
-pub struct YoutubeRequest {
+pub(crate) struct YoutubeRequest {
     /// The 11 characters of the video ID. Give this or url.
     video_id: Option<String>,
     /// A YouTube address, for example https://youtu.be/ID
@@ -174,7 +174,7 @@ fn default_resume() -> bool {
 }
 
 #[derive(Deserialize, ToSchema)]
-pub struct JellyfinRequest {
+pub(crate) struct JellyfinRequest {
     /// The ID of a movie, an episode or a song
     item_id: String,
     /// The start in seconds. Without it, resume decides.
@@ -197,7 +197,7 @@ async fn play_jellyfin(State(controller): SharedController, Json(request): Json<
 }
 
 #[derive(Deserialize, ToSchema)]
-pub struct UrlRequest {
+pub(crate) struct UrlRequest {
     /// A media address. A YouTube address plays in VacuumTube, a stream of
     /// the Jellyfin server of the shim in the shim, all others in mpv.
     url: String,
@@ -250,7 +250,7 @@ async fn stop(State(controller): SharedController) -> Result<StatusCode> {
 }
 
 #[derive(Deserialize, ToSchema)]
-pub struct SeekRequest {
+pub(crate) struct SeekRequest {
     /// Seconds from the start
     position: f64,
 }

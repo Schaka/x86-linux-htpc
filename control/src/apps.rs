@@ -16,13 +16,13 @@ use utoipa::ToSchema;
 use crate::config::Config;
 use crate::error::{Error, Result};
 
-pub const YOUTUBE_ENTRY: &str = "htpc-youtube-tv.desktop";
-pub const KODI_ENTRY: &str = "htpc-kodi.desktop";
-pub const JELLYFIN_ENTRY: &str = "com.github.iwalton3.jellyfin-mpv-shim.desktop";
+pub(crate) const YOUTUBE_ENTRY: &str = "htpc-youtube-tv.desktop";
+pub(crate) const KODI_ENTRY: &str = "htpc-kodi.desktop";
+pub(crate) const JELLYFIN_ENTRY: &str = "com.github.iwalton3.jellyfin-mpv-shim.desktop";
 const ANDROID_PREFIX: &str = "htpc-android-";
 
 #[derive(Clone, Debug, Serialize, ToSchema)]
-pub struct App {
+pub(crate) struct App {
     /// The name for the API, for example youtube, kodi or s0undtv
     pub id: String,
     /// The name on the home screen
@@ -64,7 +64,7 @@ fn entry_value(keys: &[(String, String)], key: &str) -> Option<String> {
     keys.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
 }
 
-pub fn app_id(desktop_id: &str) -> String {
+pub(crate) fn app_id(desktop_id: &str) -> String {
     let stem = desktop_id.strip_suffix(".desktop").unwrap_or(desktop_id);
     match desktop_id {
         YOUTUBE_ENTRY => "youtube".into(),
@@ -74,7 +74,7 @@ pub fn app_id(desktop_id: &str) -> String {
     }
 }
 
-pub fn list(config: &Config) -> Vec<App> {
+pub(crate) fn list(config: &Config) -> Vec<App> {
     let desktop_ids = if config.home_screen_apps.is_empty() { default_desktop_ids(&config.home) } else { config.home_screen_apps.clone() };
     desktop_ids
         .into_iter()
@@ -98,13 +98,13 @@ fn default_desktop_ids(home: &Path) -> Vec<String> {
     [JELLYFIN_ENTRY, YOUTUBE_ENTRY, KODI_ENTRY].into_iter().map(String::from).chain(android).collect()
 }
 
-pub fn find(config: &Config, id: &str) -> Option<App> {
+pub(crate) fn find(config: &Config, id: &str) -> Option<App> {
     list(config).into_iter().find(|a| a.id == id || a.desktop_id == id)
 }
 
 /// Starts a desktop entry. The files take the place of the field codes
 /// %f, %F, %u and %U.
-pub async fn launch(config: &Config, desktop_id: &str, files: &[String]) -> Result<()> {
+pub(crate) async fn launch(config: &Config, desktop_id: &str, files: &[String]) -> Result<()> {
     let path = find_entry(&config.home, desktop_id).ok_or_else(|| Error::not_installed(format!("The app {desktop_id} is not installed.")))?;
     let keys = read_entry(&path).ok_or_else(|| Error::not_installed(format!("Cannot read {}.", path.display())))?;
     let exec = entry_value(&keys, "Exec").ok_or_else(|| Error::not_installed(format!("{desktop_id} has no Exec line.")))?;
@@ -118,7 +118,7 @@ pub async fn launch(config: &Config, desktop_id: &str, files: &[String]) -> Resu
 /// Runs a program as a transient user service. The process ID and a
 /// counter make the name of the service unique, also after a restart of
 /// this service.
-pub async fn run_detached(unit_prefix: &str, argv: &[String]) -> Result<()> {
+pub(crate) async fn run_detached(unit_prefix: &str, argv: &[String]) -> Result<()> {
     static STARTS: AtomicU64 = AtomicU64::new(0);
     let unit = format!("{unit_prefix}-{}-{}", std::process::id(), STARTS.fetch_add(1, Ordering::Relaxed));
     let output = Command::new("systemd-run").args(["--user", "--collect", "--quiet", "--unit", &unit, "--"]).args(argv).output().await?;

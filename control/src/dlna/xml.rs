@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The small part of XML that SOAP requests and DIDL-Lite metadata need.
 
-pub fn escape(text: &str) -> String {
+pub(crate) fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
@@ -16,7 +16,7 @@ pub fn escape(text: &str) -> String {
     out
 }
 
-pub fn unescape(text: &str) -> String {
+pub(crate) fn unescape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(start) = rest.find('&') {
@@ -55,7 +55,7 @@ pub fn unescape(text: &str) -> String {
 /// The text of the first element with this local name, with or without a
 /// namespace prefix. The text is unescaped, and a CDATA section is taken
 /// as it is.
-pub fn element_text(xml: &str, local_name: &str) -> Option<String> {
+pub(crate) fn element_text(xml: &str, local_name: &str) -> Option<String> {
     let mut position = 0;
     while let Some(offset) = xml[position..].find('<') {
         let start = position + offset + 1;

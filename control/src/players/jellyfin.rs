@@ -25,7 +25,7 @@ const KODI_ADDON_DATA: &str = ".kodi/userdata/addon_data/plugin.video.jellyfin/d
 
 /// A play state command of the Jellyfin remote control
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PlayCommand {
+pub(crate) enum PlayCommand {
     Pause,
     Unpause,
     Stop,
@@ -41,7 +41,7 @@ impl PlayCommand {
     }
 }
 
-pub struct Jellyfin {
+pub(crate) struct Jellyfin {
     http: reqwest::Client,
     shim_dir: PathBuf,
     kodi_data: PathBuf,
@@ -68,7 +68,7 @@ struct Session {
 }
 
 impl Jellyfin {
-    pub fn new(http: reqwest::Client, home: &Path) -> Jellyfin {
+    pub(crate) fn new(http: reqwest::Client, home: &Path) -> Jellyfin {
         Jellyfin { http, shim_dir: home.join(SHIM_DIR), kodi_data: home.join(KODI_ADDON_DATA) }
     }
 
@@ -122,7 +122,7 @@ impl Jellyfin {
     }
 
     /// The media that the shim plays, or None
-    pub async fn status(&self) -> Result<Option<Status>> {
+    pub(crate) async fn status(&self) -> Result<Option<Status>> {
         let login = self.login()?;
         let Some(session) = self.session(&login).await? else {
             return Ok(None);
@@ -148,7 +148,7 @@ impl Jellyfin {
     }
 
     /// The resume position of the item for the Jellyfin user of the shim
-    pub async fn resume_position(&self, item_id: &str) -> Result<Option<f64>> {
+    pub(crate) async fn resume_position(&self, item_id: &str) -> Result<Option<f64>> {
         let login = self.login()?;
         self.resume_position_of(&login, item_id).await
     }
@@ -156,7 +156,7 @@ impl Jellyfin {
     /// The resume position of the item for the Jellyfin user of the Kodi
     /// add-on. The add-on can use another user than the shim, and it does
     /// not resume by itself when it gets an item to play.
-    pub async fn kodi_resume_position(&self, item_id: &str) -> Result<Option<f64>> {
+    pub(crate) async fn kodi_resume_position(&self, item_id: &str) -> Result<Option<f64>> {
         let login = self.kodi_login()?;
         self.resume_position_of(&login, item_id).await
     }
@@ -183,7 +183,7 @@ impl Jellyfin {
         Ok((ticks > 0.0).then(|| seconds(ticks)))
     }
 
-    pub async fn play(&self, item_id: &str, start: Option<f64>) -> Result<()> {
+    pub(crate) async fn play(&self, item_id: &str, start: Option<f64>) -> Result<()> {
         let mut query = vec![("playCommand", "PlayNow".to_string()), ("itemIds", item_id.to_string())];
         if let Some(start) = start {
             query.push(("startPositionTicks", ticks(start).to_string()));
@@ -191,15 +191,15 @@ impl Jellyfin {
         self.send_to_session("", &query).await
     }
 
-    pub async fn command(&self, command: PlayCommand) -> Result<()> {
+    pub(crate) async fn command(&self, command: PlayCommand) -> Result<()> {
         self.send_to_session(&format!("/{}", command.as_str()), &[]).await
     }
 
-    pub async fn set_paused(&self, paused: bool) -> Result<()> {
+    pub(crate) async fn set_paused(&self, paused: bool) -> Result<()> {
         self.command(if paused { PlayCommand::Pause } else { PlayCommand::Unpause }).await
     }
 
-    pub async fn seek(&self, position: f64) -> Result<()> {
+    pub(crate) async fn seek(&self, position: f64) -> Result<()> {
         self.send_to_session("/Seek", &[("seekPositionTicks", ticks(position).to_string())]).await
     }
 
@@ -207,7 +207,7 @@ impl Jellyfin {
     /// for example /Videos/ID/stream or /Items/ID/Download. Home Assistant
     /// and DLNA apps send such addresses. The shim then plays the item
     /// itself, and Jellyfin keeps the watched state and the resume position.
-    pub fn item_id_from_url(&self, url: &Url) -> Option<String> {
+    pub(crate) fn item_id_from_url(&self, url: &Url) -> Option<String> {
         let login = self.login().ok()?;
         let same_server = url.host_str() == login.server.host_str() && url.port_or_known_default() == login.server.port_or_known_default();
         if !same_server {
@@ -218,7 +218,7 @@ impl Jellyfin {
 }
 
 /// A Jellyfin item ID: 32 hex digits, with or without the dashes of a UUID
-pub fn valid_item_id(id: &str) -> bool {
+pub(crate) fn valid_item_id(id: &str) -> bool {
     !id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 

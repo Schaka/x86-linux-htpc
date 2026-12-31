@@ -41,7 +41,7 @@ const AUDIO_EXTENSIONS: [&str; 11] = ["mp3", "flac", "m4a", "aac", "ogg", "oga",
 
 /// What an address is: a video with its picture, or audio without one
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MediaKind {
+pub(crate) enum MediaKind {
     Video,
     Audio,
 }
@@ -50,7 +50,7 @@ impl MediaKind {
     /// The kind of the address. `audio_hint` is true when the sender says
     /// that the address is audio, for example by the class of a DLNA item.
     /// Otherwise the extension of the file decides.
-    pub fn of(url: &Url, audio_hint: bool) -> MediaKind {
+    pub(crate) fn of(url: &Url, audio_hint: bool) -> MediaKind {
         if audio_hint || is_audio_address(url) { MediaKind::Audio } else { MediaKind::Video }
     }
 }
@@ -62,13 +62,13 @@ fn is_audio_address(url: &Url) -> bool {
 
 /// Starts a program with these arguments, detached from this service. The
 /// tests replace it, so they start no program.
-pub type Spawner = Arc<dyn Fn(Vec<String>) -> Pin<Box<dyn Future<Output = Result<()>> + Send>> + Send + Sync>;
+pub(crate) type Spawner = Arc<dyn Fn(Vec<String>) -> Pin<Box<dyn Future<Output = Result<()>> + Send>> + Send + Sync>;
 
 fn systemd_spawner() -> Spawner {
     Arc::new(|argv| Box::pin(async move { run_detached("htpc-control-mpv", &argv).await }))
 }
 
-pub struct Mpv {
+pub(crate) struct Mpv {
     socket: PathBuf,
     program: String,
     config_dir: PathBuf,
@@ -76,7 +76,7 @@ pub struct Mpv {
 }
 
 impl Mpv {
-    pub fn new(config: &Config) -> Mpv {
+    pub(crate) fn new(config: &Config) -> Mpv {
         let program = if config.jellyfin_mpv == MpvBuild::Cb1 && Path::new(CB1_MPV).exists() { CB1_MPV } else { "mpv" };
         Mpv {
             socket: config.runtime_dir.join("htpc-control-mpv.sock"),
@@ -88,7 +88,7 @@ impl Mpv {
 
     /// An mpv that starts its programs with the spawner. The tests use it.
     #[cfg(test)]
-    pub fn with_spawner(config: &Config, spawner: Spawner) -> Mpv {
+    pub(crate) fn with_spawner(config: &Config, spawner: Spawner) -> Mpv {
         Mpv { spawner, ..Mpv::new(config) }
     }
 
@@ -140,7 +140,7 @@ impl Mpv {
         Ok(())
     }
 
-    pub async fn running(&self) -> bool {
+    pub(crate) async fn running(&self) -> bool {
         self.socket.exists() && self.property("pid").await.is_some()
     }
 
@@ -161,7 +161,7 @@ impl Mpv {
 
     /// Loads the address in the mpv that runs, or starts mpv for it. An mpv
     /// of the other kind, with or without picture, ends first.
-    pub async fn play(&self, url: &str, title: Option<&str>, kind: MediaKind) -> Result<()> {
+    pub(crate) async fn play(&self, url: &str, title: Option<&str>, kind: MediaKind) -> Result<()> {
         if self.running().await && self.plays_audio_only().await != (kind == MediaKind::Audio) {
             self.end_running().await?;
         }
@@ -193,7 +193,7 @@ impl Mpv {
 
     /// The media that mpv plays, or None when mpv does not run or waits
     /// without a file
-    pub async fn status(&self) -> Option<Status> {
+    pub(crate) async fn status(&self) -> Option<Status> {
         if !self.socket.exists() || self.property("idle-active").await? == json!(true) {
             return None;
         }
@@ -215,16 +215,16 @@ impl Mpv {
         })
     }
 
-    pub async fn set_paused(&self, paused: bool) -> Result<()> {
+    pub(crate) async fn set_paused(&self, paused: bool) -> Result<()> {
         self.set_property("pause", paused).await
     }
 
-    pub async fn seek(&self, position: f64) -> Result<()> {
+    pub(crate) async fn seek(&self, position: f64) -> Result<()> {
         self.command(json!(["seek", position, "absolute"])).await?;
         Ok(())
     }
 
-    pub async fn quit(&self) -> Result<()> {
+    pub(crate) async fn quit(&self) -> Result<()> {
         self.command(json!(["quit"])).await?;
         Ok(())
     }

@@ -3,10 +3,10 @@
 //! as a Status and sends it the play keys. The controller decides which
 //! player gets a command.
 
-pub mod jellyfin;
-pub mod kodi;
-pub mod mpv;
-pub mod youtube;
+pub(crate) mod jellyfin;
+pub(crate) mod kodi;
+pub(crate) mod mpv;
+pub(crate) mod youtube;
 
 use std::time::Duration;
 

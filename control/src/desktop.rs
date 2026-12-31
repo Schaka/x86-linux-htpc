@@ -22,7 +22,7 @@ const SCRIPT_RUN_TIME: Duration = Duration::from_millis(500);
 /// Plasma Bigscreen is the desktop, so it shows when no app window is open.
 /// The shortcut of the Home key toggles the home screen, and Bigscreen
 /// reports no state, so a toggle could hide the home screen instead.
-pub async fn minimize_windows(runtime_dir: &Path) {
+pub(crate) async fn minimize_windows(runtime_dir: &Path) {
     let path = runtime_dir.join(format!("{SCRIPT_NAME}.js"));
     if let Err(error) = tokio::fs::write(&path, MINIMIZE_SCRIPT).await {
         tracing::warn!("cannot write the KWin script {}: {error}", path.display());
@@ -44,7 +44,7 @@ pub async fn minimize_windows(runtime_dir: &Path) {
 }
 
 /// Ends a Flatpak app with all its processes.
-pub async fn kill_flatpak(app_id: &str) {
+pub(crate) async fn kill_flatpak(app_id: &str) {
     match Command::new("flatpak").args(["kill", app_id]).status().await {
         Ok(status) if status.success() => {}
         Ok(status) => tracing::warn!("flatpak kill {app_id} failed: {status}"),
