@@ -42,6 +42,8 @@ Take the first of these that works:
 
 A fix for the one case is not on this list. Such a fix names a value that you saw, such as a path, a device or a model name. Or it adds a branch or a retry for one failure. If your fix looks like that, go back to step 2.
 
+A fix removes code before it adds code. If your fix only adds lines, check step 1 again.
+
 ## 5. Test the class
 
 Write the test before the fix, and see it fail on its assertion. If the logic sits in a function that also reads files, starts processes or waits, move the decision into a pure function first. One table of cases holds the observed case and the other members from step 3. A fault that only shows on hardware gets a step in the `check.sh` of its component.

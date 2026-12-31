@@ -4,8 +4,10 @@
 
 # Logs of test runs contain addresses and device names
 *.log
-# Worktrees of agents
-.claude/worktrees/
+# Local state of agent sessions, such as work trees. The project skills are shared.
+.claude/*
+!.claude/skills
+CLAUDE.local.md
 
 # Python byte code
 __pycache__/

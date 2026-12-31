@@ -40,8 +40,8 @@ Each kind of logic has one home. Put it there. A smaller change in another place
 
 | Home | What it holds |
 |---|---|
-| `control/` | The Rust program `htpc-control`: the REST API, the DLNA renderer, the DIAL launcher and the control of the players. All logic of the running service lives here. |
-| `components/NAME/` | One installable part: `install.sh`, `check.sh`, `remove.sh`, its packages and the files that it puts on the machine |
+| `control/` | The Rust program `htpc-control`: the REST API, the DLNA renderer, the DIAL launcher and the control of the players. All logic of that service lives here. |
+| `components/NAME/` | One installable part: `install.sh`, `check.sh`, `remove.sh`, its packages and the files that it puts on the machine, such as the helpers of a device or of the desktop |
 | `lib/` | Shell and Python code that more than one component uses, and all code that depends on the distribution |
 | `setup.sh`, `install.sh` | The questions of the setup, and the run of the components |
 | `kernel/`, `kodi/`, `mpv/`, `cb1/` | The builds of the patched programs, and their patches |
@@ -64,6 +64,12 @@ A limit is a trigger to rethink the design before you add code. It is not a targ
 - If two languages must hold the same rule, one test runs both on the same input.
 - Read JSON, TOML and YAML with a typed parser: `serde` in Rust, the `json` module in Python. Never read them with grep, sed, awk or a regular expression. Write them with a serializer, never with `printf` and inserted values.
 
+## Safety checks
+
+The install scripts run as root and change the kernel, the boot entry, the power settings and services. A check that guards one of these fails closed: a missing, unknown or unreadable value gives the safe answer, never "allowed" and never "no limit".
+
+Never delete, skip or weaken a test or a check to make a change pass, and never write the answer that a test expects into the code.
+
 ## Fixing bugs
 
 Read the skill `fixing-bugs`. In short:
@@ -80,10 +86,11 @@ Read the skill `fixing-bugs`. In short:
 - Read the code that you change, its callers and its tests first.
 - Keep a move or a refactor in a commit apart from a change of behavior.
 - Finish every place that the change reaches: callers, tests, `docs/`, the tables in `README.md` and `htpc.conf.example`. For a changed name or value, search for the old one.
-- A test never changes the computer that it runs on, and never fills the memory or the disk.
+- A unit test or a CI test never changes the computer that it runs on, and never fills the memory or the disk.
 - Run these before you commit a change of `control/`, in that folder: `cargo fmt --all`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked`. For a change of the dependencies, also run `cargo deny check`.
 - Run `tools/check-repo.sh` before each commit. It runs `shellcheck` and searches for personal data.
 - Name each command and its result in your report.
+- Add no new dependency, package or tool if the existing ones can do the job.
 - Use the linters that exist. Do not build a linter of your own.
 - Other sessions can change this repository at the same time. Do not revert, reformat or stage files that you did not change.
 - If a check still fails after three different attempts, stop and report what you tried.
