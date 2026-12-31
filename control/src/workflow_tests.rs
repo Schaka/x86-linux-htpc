@@ -14,13 +14,14 @@ use crate::control::Controller;
 use crate::dlna::Dlna;
 use crate::dlna::xml::escape;
 use crate::players::mpv::{Mpv, Spawner};
+use crate::testing::Folder;
 
 /// The commands that the service started, one list of arguments for each
 type Started = Arc<Mutex<Vec<Vec<String>>>>;
 
 struct Htpc {
     api: String,
-    home: std::path::PathBuf,
+    _home: Folder,
     started: Started,
 }
 
@@ -28,10 +29,8 @@ impl Htpc {
     /// A service with the REST API and the DLNA renderer, on a free port,
     /// that starts no program.
     async fn start(name: &str) -> Htpc {
-        let home = std::env::temp_dir().join(format!("htpc-control-flow-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
-        std::fs::create_dir_all(&home).unwrap();
-        let config = Config::for_test(home.clone());
+        let home = Folder::new(name);
+        let config = Config::for_test(home.to_path_buf());
         let started = Started::default();
         let record = started.clone();
         let spawner: Spawner = Arc::new(move |argv| {
@@ -44,7 +43,7 @@ impl Htpc {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let api = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, router).await });
-        Htpc { api, home, started }
+        Htpc { api, _home: home, started }
     }
 
     /// The arguments of the first program that the service started, after
@@ -87,12 +86,6 @@ impl Htpc {
 
     async fn play_url(&self, body: serde_json::Value) -> StatusCode {
         reqwest::Client::new().post(format!("{}/api/v1/play/url", self.api)).json(&body).send().await.unwrap().status()
-    }
-}
-
-impl Drop for Htpc {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.home);
     }
 }
 

@@ -27,7 +27,9 @@ use tokio::sync::Notify;
 
 use crate::control::Controller;
 use crate::error::{Error, ErrorKind};
+use crate::numbers::whole;
 use crate::status::{PlayState, Source, Status};
+use crate::sync::lock;
 use description::{SINK_PROTOCOLS, Service};
 use xml::{element_text, escape};
 
@@ -184,7 +186,7 @@ impl Dlna {
     }
 
     fn renderer(&self) -> Renderer {
-        self.renderer.lock().unwrap().clone()
+        lock(&self.renderer).clone()
     }
 
     /// Sends an event to the subscribers of AVTransport when the media or
@@ -199,7 +201,7 @@ impl Dlna {
                 () = self.changed.notified() => last = None,
             }
             let status = updates.borrow_and_update().clone();
-            self.renderer.lock().unwrap().follow_player(&status);
+            lock(&self.renderer).follow_player(&status);
             if last.as_ref().is_some_and(|last| last.same_media_and_state(&status)) {
                 continue;
             }
@@ -247,7 +249,7 @@ impl Dlna {
     /// Sends an event to each subscriber that `select` takes.
     fn notify(&self, select: impl Fn(&str, &Subscriber) -> bool, properties: &[(&str, String)]) {
         let body = property_set(properties);
-        let mut subscribers = self.subscribers.lock().unwrap();
+        let mut subscribers = lock(&self.subscribers);
         subscribers.retain(|_, subscriber| subscriber.expires > Instant::now());
         for (sid, subscriber) in subscribers.iter_mut().filter(|(sid, subscriber)| select(sid, subscriber)) {
             let request = self
@@ -323,7 +325,7 @@ impl Dlna {
 
     fn set_uri(&self, uri: String, metadata: String) {
         tracing::info!("DLNA address {uri}");
-        *self.renderer.lock().unwrap() = Renderer { uri, metadata, set_since: Some(Instant::now()), ..Renderer::default() };
+        *lock(&self.renderer) = Renderer { uri, metadata, set_since: Some(Instant::now()), ..Renderer::default() };
         self.changed.notify_one();
     }
 
@@ -332,7 +334,7 @@ impl Dlna {
     /// TRANSITIONING until the player has the media.
     fn start(&self, renderer: Renderer) {
         {
-            let mut current = self.renderer.lock().unwrap();
+            let mut current = lock(&self.renderer);
             current.started = true;
             current.starting_since = Some(Instant::now());
             current.set_since = None;
@@ -345,7 +347,7 @@ impl Dlna {
         tokio::spawn(async move {
             if let Err(error) = controller.play_url(&renderer.uri, title.as_deref(), audio).await {
                 tracing::warn!("DLNA start of {} failed: {error}", renderer.uri);
-                let mut current = shared.lock().unwrap();
+                let mut current = lock(&shared);
                 current.started = false;
                 current.starting_since = None;
             }
@@ -361,7 +363,7 @@ impl Dlna {
     /// wants the renderer to be stopped.
     async fn stop(&self) -> Result<Arguments, Fault> {
         {
-            let mut current = self.renderer.lock().unwrap();
+            let mut current = lock(&self.renderer);
             current.started = false;
             current.set_since = None;
         }
@@ -427,7 +429,7 @@ impl From<Error> for Fault {
         match error.kind {
             ErrorKind::NothingPlays => Fault::new(701, "Transition not available"),
             ErrorKind::BadRequest => Fault::new(402, "Invalid Args"),
-            _ => Fault::new(501, "Action Failed"),
+            ErrorKind::NotFound | ErrorKind::NotInstalled | ErrorKind::Offline | ErrorKind::Player => Fault::new(501, "Action Failed"),
         }
     }
 }
@@ -508,7 +510,7 @@ async fn subscription(State(dlna): State<Arc<Dlna>>, service: Service, request: 
 
 impl Dlna {
     fn renew(&self, sid: &str, lifetime: Duration) -> Result<(), StatusCode> {
-        let mut subscribers = self.subscribers.lock().unwrap();
+        let mut subscribers = lock(&self.subscribers);
         let subscriber = subscribers.get_mut(sid).ok_or(StatusCode::PRECONDITION_FAILED)?;
         subscriber.expires = Instant::now() + lifetime;
         Ok(())
@@ -519,7 +521,7 @@ impl Dlna {
     fn subscribe(self: &Arc<Self>, service: Service, callback: String, lifetime: Duration) -> Result<String, StatusCode> {
         let sid = format!("uuid:{}", random_uuid());
         {
-            let mut subscribers = self.subscribers.lock().unwrap();
+            let mut subscribers = lock(&self.subscribers);
             subscribers.retain(|_, subscriber| subscriber.expires > Instant::now());
             if subscribers.len() >= MAX_SUBSCRIBERS {
                 return Err(StatusCode::SERVICE_UNAVAILABLE);
@@ -537,7 +539,7 @@ impl Dlna {
     }
 
     fn unsubscribe(&self, sid: Option<&str>) -> StatusCode {
-        let removed = sid.and_then(|sid| self.subscribers.lock().unwrap().remove(sid));
+        let removed = sid.and_then(|sid| lock(&self.subscribers).remove(sid));
         if removed.is_some() { StatusCode::OK } else { StatusCode::PRECONDITION_FAILED }
     }
 }
@@ -604,7 +606,7 @@ fn didl(status: &Status, uri: &str) -> String {
 
 /// H:MM:SS, the time format of UPnP
 fn hms(seconds: f64) -> String {
-    let total = seconds.max(0.0) as u64;
+    let total = whole(seconds);
     format!("{}:{:02}:{:02}", total / 3600, total / 60 % 60, total % 60)
 }
 
@@ -620,8 +622,14 @@ fn parse_hms(text: &str) -> Option<f64> {
 }
 
 fn format_uuid(bytes: [u8; 16]) -> String {
-    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    format!("{}-{}-{}-{}-{}", &hex[0..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..32])
+    let mut uuid = String::with_capacity(36);
+    for (place, byte) in bytes.iter().enumerate() {
+        if matches!(place, 4 | 6 | 8 | 10) {
+            uuid.push('-');
+        }
+        uuid.push_str(&format!("{byte:02x}"));
+    }
+    uuid
 }
 
 fn random_uuid() -> String {
@@ -664,6 +672,12 @@ pub(crate) fn stable_uuid(kind: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn writes_a_uuid_in_its_groups() {
+        let bytes = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 255];
+        assert_eq!(format_uuid(bytes), "00010203-0405-0607-0809-0a0b0c0d0eff");
+    }
 
     #[test]
     fn formats_times() {

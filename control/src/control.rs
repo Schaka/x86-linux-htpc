@@ -171,7 +171,7 @@ impl Controller {
                 tokio::time::sleep(SCREEN_HANDOVER).await;
             }
             Source::Youtube if keep != Source::Youtube => self.youtube.pause().await?,
-            _ => {}
+            Source::Idle | Source::Jellyfin | Source::Youtube | Source::Kodi | Source::Url => {}
         }
         Ok(())
     }
@@ -242,7 +242,7 @@ impl Controller {
     /// example by the class of a DLNA item. The extension of the address
     /// also decides it.
     pub(crate) async fn play_url(&self, address: &str, title: Option<&str>, audio: bool) -> Result<Source> {
-        let url = Url::parse(address).map_err(|_| Error::bad_request(format!("{address} is not an address.")))?;
+        let url = Url::parse(address).map_err(|error| Error::bad_request(format!("{address} is not an address: {error}")))?;
         if !URL_SCHEMES.contains(&url.scheme()) {
             return Err(Error::bad_request(format!("The scheme {} is not allowed.", url.scheme())));
         }

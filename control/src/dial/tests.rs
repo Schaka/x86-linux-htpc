@@ -6,6 +6,7 @@ use super::*;
 use crate::config::Config;
 use crate::dlna::xml::element_text;
 use crate::status::{Running, Status};
+use crate::testing::Folder;
 use tokio::net::UdpSocket;
 
 /// The content type and the body of each launch request that a fake
@@ -94,7 +95,7 @@ async fn fake_vacuumtube_with(refuse_launches: usize, running: bool) -> FakeVacu
                 "HTTP/1.1 200 OK\r\nLOCATION: {location}/\r\n\
                  SERVER: linux/7.3 UPnP/1.0 VacuumTube/2.0.1\r\nST: {DIAL_TARGET}\r\n\r\n"
             );
-            let _ = responder.send_to(answer.as_bytes(), peer).await;
+            responder.send_to(answer.as_bytes(), peer).await.unwrap();
         }
     });
     FakeVacuumTube { search, base, launches, running }
@@ -105,15 +106,15 @@ async fn silent_search_address() -> SocketAddr {
     let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let address = socket.local_addr().unwrap();
     // The socket stays open for the test, so the search does not fail.
-    std::mem::forget(socket);
+    tokio::spawn(async move {
+        let _held = socket;
+        std::future::pending::<()>().await;
+    });
     address
 }
 
-fn test_home(name: &str) -> PathBuf {
-    let home = std::env::temp_dir().join(format!("htpc-control-dial-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&home);
-    std::fs::create_dir_all(&home).unwrap();
-    home
+fn test_home(name: &str) -> Folder {
+    Folder::new(name)
 }
 
 /// A start of VacuumTube that does nothing
@@ -146,7 +147,6 @@ async fn the_description_has_the_identity_and_the_address_of_the_apps() {
     let text = answer.text().await.unwrap();
     assert_eq!(element_text(&text, "friendlyName").as_deref(), Some("Test HTPC (VacuumTube)"));
     assert!(element_text(&text, "UDN").unwrap().starts_with("uuid:"));
-    let _ = std::fs::remove_dir_all(home);
 }
 
 #[tokio::test]
@@ -156,7 +156,6 @@ async fn the_app_is_stopped_while_vacuumtube_is_closed() {
     let server = serve(&dial).await;
     let text = reqwest::get(format!("{server}/dial/apps/YouTube")).await.unwrap().text().await.unwrap();
     assert_eq!(element_text(&text, "state").as_deref(), Some("stopped"));
-    let _ = std::fs::remove_dir_all(home);
 }
 
 #[tokio::test]
@@ -172,7 +171,6 @@ async fn the_app_name_has_no_case_and_other_apps_do_not_exist() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     let status = reqwest::Client::new().post(format!("{server}/dial/apps/Netflix")).send().await.unwrap().status();
     assert_eq!(status, StatusCode::NOT_FOUND);
-    let _ = std::fs::remove_dir_all(home);
 }
 
 #[tokio::test]
@@ -186,7 +184,6 @@ async fn the_state_comes_from_vacuumtube_with_the_address_of_this_service() {
     // A phone must not learn the port of VacuumTube. It changes at each start.
     assert!(text.contains(&format!("{server}/dial/apps/YouTube/run")), "{text}");
     assert!(!text.contains(&fake.base), "{text}");
-    let _ = std::fs::remove_dir_all(home);
 }
 
 #[tokio::test]
@@ -206,7 +203,6 @@ async fn a_launch_goes_on_to_the_running_vacuumtube_unchanged() {
     assert_eq!(answer.headers()["location"], format!("{server}/dial/apps/YouTube/run"));
     let launches = fake.launches.lock().unwrap().clone();
     assert_eq!(launches, vec![(Some("text/plain; charset=utf-8".to_string()), "pairingCode=1234&theme=cl&v=abc".to_string())]);
-    let _ = std::fs::remove_dir_all(home);
 }
 
 #[tokio::test]
@@ -220,7 +216,6 @@ async fn the_launch_waits_until_the_app_page_of_vacuumtube_is_ready() {
     assert_eq!(status, Some(StatusCode::CREATED));
     // The two refused requests are not in the record.
     assert_eq!(fake.launches.lock().unwrap().len(), 1);
-    let _ = std::fs::remove_dir_all(home);
 }
 
 #[tokio::test]
@@ -239,7 +234,6 @@ async fn the_service_learns_and_keeps_the_identity_of_vacuumtube() {
     assert_eq!(saved["name"], FAKE_NAME);
     let restarted = test_dial(&home, silent_search_address().await);
     assert_eq!(restarted.identity(), learned);
-    let _ = std::fs::remove_dir_all(home);
 }
 
 #[tokio::test]
@@ -259,7 +253,6 @@ async fn the_service_learns_the_identity_when_vacuumtube_starts() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert_eq!(dial.identity().udn, FAKE_UDN);
-    let _ = std::fs::remove_dir_all(home);
 }
 
 /// A phone on the local network: it sends searches and reads the answer.
@@ -313,7 +306,7 @@ async fn a_phone_starts_youtube_on_the_closed_htpc() {
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let controller = Controller::new(Config::for_test(home.clone()));
+    let controller = Controller::new(Config::for_test(home.to_path_buf()));
     let dial = Dial::with_search_address(controller, port, fake.search, starter);
     let router = dial.router();
     tokio::spawn(async move { axum::serve(listener, router).await });
@@ -376,5 +369,4 @@ async fn a_phone_starts_youtube_on_the_closed_htpc() {
     let text = http.get(format!("{server}/dial/device.xml")).send().await.unwrap().text().await.unwrap();
     assert_eq!(element_text(&text, "UDN").as_deref(), Some(FAKE_UDN));
     assert_eq!(element_text(&text, "friendlyName").as_deref(), Some(FAKE_NAME));
-    let _ = std::fs::remove_dir_all(home);
 }

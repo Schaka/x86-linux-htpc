@@ -44,7 +44,7 @@ pub(super) async fn search_vacuumtube(address: SocketAddr) -> Option<String> {
     let mut buffer = [0u8; 2048];
     let deadline = Instant::now() + SEARCH_TIME;
     while let Ok(Ok((length, _))) = tokio::time::timeout_at(deadline, socket.recv_from(&mut buffer)).await {
-        if let Some(base) = vacuumtube_base(&String::from_utf8_lossy(&buffer[..length])) {
+        if let Some(base) = vacuumtube_base(&String::from_utf8_lossy(buffer.get(..length).unwrap_or_default())) {
             return Some(base);
         }
     }
@@ -114,7 +114,7 @@ impl DialSsdp {
                     continue;
                 }
             };
-            let Some(search) = parse_search(&String::from_utf8_lossy(&buffer[..length])) else {
+            let Some(search) = parse_search(&String::from_utf8_lossy(buffer.get(..length).unwrap_or_default())) else {
                 continue;
             };
             if is_phone_search(&search) {
@@ -135,8 +135,8 @@ impl DialSsdp {
         };
         let message = search_answer(local, self.dial.port(), &self.dial.identity().udn);
         // A UDP send does not wait, so a plain socket is enough for it.
-        if let Ok(reply) = StdUdpSocket::bind("0.0.0.0:0") {
-            let _ = reply.send_to(message.as_bytes(), peer);
+        if let Err(error) = StdUdpSocket::bind("0.0.0.0:0").and_then(|reply| reply.send_to(message.as_bytes(), peer)) {
+            tracing::debug!("DIAL SSDP: cannot answer {peer}: {error}");
         }
     }
 }
@@ -161,12 +161,16 @@ pub(super) fn send_goodbye(udn: &str) {
     let Ok(socket) = StdUdpSocket::bind("0.0.0.0:0") else {
         return;
     };
-    let _ = socket.set_multicast_ttl_v4(2);
+    if let Err(error) = socket.set_multicast_ttl_v4(2) {
+        tracing::debug!("DIAL SSDP: cannot set the multicast TTL: {error}");
+    }
     for (target, usn) in
         [(DIAL_TARGET.to_string(), format!("{udn}::{DIAL_TARGET}")), (udn.to_string(), udn.to_string()), ("upnp:rootdevice".to_string(), format!("{udn}::upnp:rootdevice"))]
     {
         let message = format!("NOTIFY * HTTP/1.1\r\nHOST: {GROUP}:{SSDP_PORT}\r\nNT: {target}\r\nNTS: ssdp:byebye\r\nUSN: {usn}\r\n\r\n");
-        let _ = socket.send_to(message.as_bytes(), group_address());
+        if let Err(error) = socket.send_to(message.as_bytes(), group_address()) {
+            tracing::debug!("DIAL SSDP: cannot send the goodbye: {error}");
+        }
     }
 }
 

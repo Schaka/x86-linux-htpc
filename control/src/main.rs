@@ -4,6 +4,8 @@
 //!   htpc-control [serve]   runs the service
 //!   htpc-control openapi   prints the OpenAPI document as YAML
 
+#![cfg_attr(not(test), deny(clippy::too_many_lines))]
+
 use std::process::ExitCode;
 
 const USAGE: &str = "Usage: htpc-control [serve | openapi | --version]";

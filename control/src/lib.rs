@@ -11,6 +11,8 @@
 //! - `status`, `error` and `config` are the types that all parts share.
 //! - `server` puts the parts together and runs them.
 
+#![cfg_attr(not(test), deny(clippy::too_many_lines))]
+
 mod api;
 mod apps;
 mod config;
@@ -19,9 +21,13 @@ mod desktop;
 mod dial;
 mod dlna;
 mod error;
+mod numbers;
 mod players;
 mod server;
 mod status;
+mod sync;
+#[cfg(test)]
+mod testing;
 #[cfg(test)]
 mod workflow_tests;
 

@@ -118,7 +118,7 @@ impl Ssdp {
                     continue;
                 }
             };
-            if let Some(search) = parse_search(&String::from_utf8_lossy(&buffer[..length])) {
+            if let Some(search) = parse_search(&String::from_utf8_lossy(buffer.get(..length).unwrap_or_default())) {
                 let ssdp = self.clone();
                 tokio::spawn(async move { ssdp.answer(peer, search).await });
             }
@@ -140,7 +140,9 @@ impl Ssdp {
                 Self::server_header(),
                 self.boot_id
             );
-            let _ = self.socket.send_to(message.as_bytes(), peer).await;
+            if let Err(error) = self.socket.send_to(message.as_bytes(), peer).await {
+                tracing::debug!("SSDP: cannot answer: {error}");
+            }
         }
     }
 
@@ -157,7 +159,9 @@ impl Ssdp {
                 message.push_str(&format!("CACHE-CONTROL: max-age={MAX_AGE}\r\nLOCATION: {location}\r\nSERVER: {}\r\n", Self::server_header()));
             }
             message.push_str(&format!("BOOTID.UPNP.ORG: {}\r\nCONFIGID.UPNP.ORG: 1\r\n\r\n", self.boot_id));
-            let _ = self.socket.send_to(message.as_bytes(), group).await;
+            if let Err(error) = self.socket.send_to(message.as_bytes(), group).await {
+                tracing::debug!("SSDP: cannot announce: {error}");
+            }
         }
     }
 }

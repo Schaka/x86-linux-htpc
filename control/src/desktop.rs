@@ -40,7 +40,9 @@ pub(crate) async fn minimize_windows(runtime_dir: &Path) {
         tokio::time::sleep(SCRIPT_RUN_TIME).await;
     }
     unload_script().await;
-    let _ = tokio::fs::remove_file(&path).await;
+    if let Err(error) = tokio::fs::remove_file(&path).await {
+        tracing::debug!("cannot remove {}: {error}", path.display());
+    }
 }
 
 /// Ends a Flatpak app with all its processes.

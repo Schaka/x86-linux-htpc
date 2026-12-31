@@ -45,6 +45,7 @@ use crate::control::Controller;
 use crate::dlna::xml::escape;
 use crate::dlna::{stable_uuid, xml_response};
 use crate::error::Result;
+use crate::sync::lock;
 use identity::Identity;
 
 /// The name of the app in the DIAL registry. The phone sends exactly this
@@ -118,7 +119,7 @@ impl Dial {
     }
 
     fn identity(&self) -> Identity {
-        self.identity.lock().expect("the identity lock works").clone()
+        lock(&self.identity).clone()
     }
 
     /// The base address of the DIAL server of VacuumTube, or None when
@@ -154,7 +155,7 @@ impl Dial {
             Ok(()) => tracing::info!("DIAL: uses the name and the UDN of VacuumTube"),
             Err(error) => tracing::warn!("DIAL: cannot save the identity: {error}"),
         }
-        *self.identity.lock().expect("the identity lock works") = learned;
+        *lock(&self.identity) = learned;
         true
     }
 
@@ -183,11 +184,11 @@ impl Dial {
     }
 
     fn launching(&self) -> bool {
-        self.launching_until.lock().expect("the launch lock works").is_some_and(|until| Instant::now() < until)
+        lock(&self.launching_until).is_some_and(|until| Instant::now() < until)
     }
 
     fn expect_launch(&self) {
-        *self.launching_until.lock().expect("the launch lock works") = Some(Instant::now() + START_TIMEOUT);
+        *lock(&self.launching_until) = Some(Instant::now() + START_TIMEOUT);
     }
 
     /// Starts VacuumTube and sends the launch request to it. A phone does

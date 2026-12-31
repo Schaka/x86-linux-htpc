@@ -12,9 +12,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use reqwest::{Method, StatusCode, Url};
-use serde_json::Value;
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
 
 use crate::error::{Error, Result};
+use crate::numbers::whole_signed;
 use crate::status::{PlayState, Source, Status};
 
 const TICKS_PER_SECOND: f64 = 10_000_000.0;
@@ -61,10 +63,78 @@ impl fmt::Debug for Login {
     }
 }
 
-/// The session of the shim on the Jellyfin server
+/// A login of a Jellyfin client, as the shim and the Kodi add-on keep it
+#[derive(Deserialize)]
+struct Credential {
+    address: Option<String>,
+    #[serde(rename = "AccessToken")]
+    token: Option<String>,
+    #[serde(rename = "UserId")]
+    user_id: Option<String>,
+}
+
+/// users.json of the shim
+#[derive(Deserialize)]
+struct Users {
+    active: Option<String>,
+    #[serde(default)]
+    users: Vec<User>,
+}
+
+#[derive(Deserialize)]
+struct User {
+    id: Option<String>,
+    device_id: Option<String>,
+    #[serde(default)]
+    credentials: Vec<Credential>,
+}
+
+/// conf.json of the shim
+#[derive(Deserialize)]
+struct ShimSettings {
+    client_uuid: Option<String>,
+}
+
+/// data.json of the Kodi add-on
+#[derive(Deserialize)]
+struct AddonData {
+    #[serde(rename = "Servers", default)]
+    servers: Vec<Credential>,
+}
+
+/// A session on the Jellyfin server
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
 struct Session {
     id: String,
-    value: Value,
+    now_playing_item: Option<Item>,
+    #[serde(default)]
+    play_state: Playback,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+struct Playback {
+    is_paused: bool,
+    position_ticks: Option<f64>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+struct Item {
+    id: Option<String>,
+    name: Option<String>,
+    series_name: Option<String>,
+    parent_index_number: Option<i64>,
+    index_number: Option<i64>,
+    run_time_ticks: Option<f64>,
+    user_data: UserData,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+struct UserData {
+    playback_position_ticks: f64,
 }
 
 impl Jellyfin {
@@ -72,9 +142,8 @@ impl Jellyfin {
         Jellyfin { http, shim_dir: home.join(SHIM_DIR), kodi_data: home.join(KODI_ADDON_DATA) }
     }
 
-    fn read_shim_file(&self, name: &str) -> Option<Value> {
-        let text = std::fs::read_to_string(self.shim_dir.join(name)).ok()?;
-        serde_json::from_str(&text).ok()
+    fn read_shim_file<T: DeserializeOwned>(&self, name: &str) -> Option<T> {
+        read_json(&self.shim_dir.join(name))
     }
 
     /// The shim writes its login to users.json. Older versions of the shim
@@ -82,21 +151,17 @@ impl Jellyfin {
     /// writes a new token at a new login.
     fn login(&self) -> Result<Login> {
         let not_logged_in = || Error::offline("jellyfin-mpv-shim has no Jellyfin login.");
-        let (credential, device_id) = match self.read_shim_file("users.json") {
-            Some(users) => {
-                let user = active_user(&users).ok_or_else(not_logged_in)?;
-                let credential = first_credential(&user["credentials"]).ok_or_else(not_logged_in)?;
-                (credential, user["device_id"].as_str().map(String::from))
-            }
-            None => {
-                let credentials = self.read_shim_file("cred.json").ok_or_else(not_logged_in)?;
-                (first_credential(&credentials).ok_or_else(not_logged_in)?, None)
-            }
+        let (credential, device_id) = if let Some(users) = self.read_shim_file::<Users>("users.json") {
+            let user = active_user(users).ok_or_else(not_logged_in)?;
+            (first_credential(user.credentials).ok_or_else(not_logged_in)?, user.device_id)
+        } else {
+            let credentials: Vec<Credential> = self.read_shim_file("cred.json").ok_or_else(not_logged_in)?;
+            (first_credential(credentials).ok_or_else(not_logged_in)?, None)
         };
-        let device_id = device_id.or_else(|| self.read_shim_file("conf.json").and_then(|conf| conf["client_uuid"].as_str().map(String::from))).ok_or_else(not_logged_in)?;
-        let text = |key: &str| credential[key].as_str().map(String::from).ok_or_else(not_logged_in);
-        let server = Url::parse(&text("address")?).map_err(|_| Error::offline("The Jellyfin address of jellyfin-mpv-shim is not valid."))?;
-        Ok(Login { server, token: text("AccessToken")?, user_id: text("UserId")?, device_id })
+        let device_id = device_id.or_else(|| self.read_shim_file::<ShimSettings>("conf.json")?.client_uuid).ok_or_else(not_logged_in)?;
+        let address = credential.address.ok_or_else(not_logged_in)?;
+        let server = Url::parse(&address).map_err(|error| Error::offline(format!("The Jellyfin address of jellyfin-mpv-shim is not valid: {error}")))?;
+        Ok(Login { server, token: credential.token.ok_or_else(not_logged_in)?, user_id: credential.user_id.ok_or_else(not_logged_in)?, device_id })
     }
 
     fn request(&self, login: &Login, method: Method, path: &str) -> reqwest::RequestBuilder {
@@ -104,8 +169,9 @@ impl Jellyfin {
     }
 
     async fn session(&self, login: &Login) -> Result<Option<Session>> {
-        let sessions: Value = self.request(login, Method::GET, "/Sessions").query(&[("deviceId", login.device_id.as_str())]).send().await?.error_for_status()?.json().await?;
-        Ok(sessions.as_array().and_then(|list| list.first()).map(|session| Session { id: session["Id"].as_str().unwrap_or_default().to_string(), value: session.clone() }))
+        let sessions: Vec<Session> =
+            self.request(login, Method::GET, "/Sessions").query(&[("deviceId", login.device_id.as_str())]).send().await?.error_for_status()?.json().await?;
+        Ok(sessions.into_iter().next())
     }
 
     async fn online_session(&self, login: &Login) -> Result<Session> {
@@ -127,22 +193,19 @@ impl Jellyfin {
         let Some(session) = self.session(&login).await? else {
             return Ok(None);
         };
-        let item = &session.value["NowPlayingItem"];
-        if !item.is_object() {
+        let Some(item) = session.now_playing_item else {
             return Ok(None);
-        }
-        let play_state = &session.value["PlayState"];
-        let id = item["Id"].as_str().map(String::from);
-        let state = if play_state["IsPaused"].as_bool() == Some(true) { PlayState::Paused } else { PlayState::Playing };
+        };
+        let state = if session.play_state.is_paused { PlayState::Paused } else { PlayState::Playing };
         Ok(Some(Status {
             source: Source::Jellyfin,
             state,
-            title: item["Name"].as_str().map(String::from),
-            subtitle: episode_line(item),
-            position: play_state["PositionTicks"].as_f64().map(seconds),
-            duration: item["RunTimeTicks"].as_f64().map(seconds),
-            image: id.as_ref().map(|id| endpoint(&login.server, &format!("/Items/{id}/Images/Primary")).into()),
-            media_id: id,
+            title: item.name.clone(),
+            subtitle: episode_line(&item),
+            position: session.play_state.position_ticks.map(seconds),
+            duration: item.run_time_ticks.map(seconds),
+            image: item.id.as_ref().map(|id| endpoint(&login.server, &format!("/Items/{id}/Images/Primary")).into()),
+            media_id: item.id,
             ..Status::default()
         }))
     }
@@ -163,13 +226,11 @@ impl Jellyfin {
 
     fn kodi_login(&self) -> Result<Login> {
         let no_login = || Error::offline("The Kodi add-on Jellyfin for Kodi has no login.");
-        let text = std::fs::read_to_string(&self.kodi_data).map_err(|_| no_login())?;
-        let data: Value = serde_json::from_str(&text).map_err(|_| Error::offline("The login file of the Kodi add-on is not valid."))?;
-        let server = &data["Servers"][0];
-        let value = |key: &str| server[key].as_str().map(String::from).ok_or_else(no_login);
-        let address = value("address")?;
-        let server = Url::parse(&address).map_err(|_| Error::offline("The Jellyfin address of the Kodi add-on is not valid."))?;
-        Ok(Login { server, token: value("AccessToken")?, user_id: value("UserId")?, device_id: String::new() })
+        let data: AddonData = read_json(&self.kodi_data).ok_or_else(no_login)?;
+        let server = data.servers.into_iter().next().ok_or_else(no_login)?;
+        let address = server.address.ok_or_else(no_login)?;
+        let url = Url::parse(&address).map_err(|error| Error::offline(format!("The Jellyfin address of the Kodi add-on is not valid: {error}")))?;
+        Ok(Login { server: url, token: server.token.ok_or_else(no_login)?, user_id: server.user_id.ok_or_else(no_login)?, device_id: String::new() })
     }
 
     async fn resume_position_of(&self, login: &Login, item_id: &str) -> Result<Option<f64>> {
@@ -178,8 +239,8 @@ impl Jellyfin {
         if matches!(response.status(), StatusCode::NOT_FOUND | StatusCode::BAD_REQUEST) {
             return Err(Error::not_found(format!("Jellyfin has no item {item_id}.")));
         }
-        let item: Value = response.error_for_status()?.json().await?;
-        let ticks = item["UserData"]["PlaybackPositionTicks"].as_f64().unwrap_or(0.0);
+        let item: Item = response.error_for_status()?.json().await?;
+        let ticks = item.user_data.playback_position_ticks;
         Ok((ticks > 0.0).then(|| seconds(ticks)))
     }
 
@@ -236,18 +297,24 @@ fn seconds(ticks: f64) -> f64 {
 }
 
 fn ticks(seconds: f64) -> i64 {
-    (seconds * TICKS_PER_SECOND) as i64
+    whole_signed(seconds * TICKS_PER_SECOND)
+}
+
+/// A login file of another program, or None when it is missing or not readable
+fn read_json<T: DeserializeOwned>(path: &Path) -> Option<T> {
+    let text = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str(&text).inspect_err(|error| tracing::debug!("cannot read {}: {error}", path.display())).ok()
 }
 
 /// The user that is active in the shim, or else the first user
-fn active_user(users: &Value) -> Option<&Value> {
-    let active = users["active"].as_str();
-    let list = users["users"].as_array()?;
-    list.iter().find(|user| user["id"].as_str() == active).or_else(|| list.first())
+fn active_user(users: Users) -> Option<User> {
+    let Users { active, mut users } = users;
+    let index = users.iter().position(|user| user.id == active).unwrap_or(0);
+    (index < users.len()).then(|| users.swap_remove(index))
 }
 
-fn first_credential(credentials: &Value) -> Option<Value> {
-    credentials.as_array()?.iter().find(|credential| credential["AccessToken"].is_string()).cloned()
+fn first_credential(credentials: Vec<Credential>) -> Option<Credential> {
+    credentials.into_iter().find(|credential| credential.token.is_some())
 }
 
 fn item_id_from_path(path: &str) -> Option<String> {
@@ -260,9 +327,9 @@ fn item_id_from_path(path: &str) -> Option<String> {
 }
 
 /// "Series, S1 E2" for an episode
-fn episode_line(item: &Value) -> Option<String> {
-    let series = item["SeriesName"].as_str()?;
-    match (item["ParentIndexNumber"].as_i64(), item["IndexNumber"].as_i64()) {
+fn episode_line(item: &Item) -> Option<String> {
+    let series = item.series_name.as_deref()?;
+    match (item.parent_index_number, item.index_number) {
         (Some(season), Some(episode)) => Some(format!("{series}, S{season} E{episode}")),
         _ => Some(series.to_string()),
     }
@@ -271,12 +338,12 @@ fn episode_line(item: &Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use crate::testing::Folder;
+    use serde_json::{Value, json};
 
     /// A new empty home folder for one test
-    fn test_home(name: &str) -> PathBuf {
-        let home = std::env::temp_dir().join(format!("htpc-control-test-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
+    fn test_home(name: &str) -> Folder {
+        let home = Folder::new(name);
         std::fs::create_dir_all(home.join(SHIM_DIR)).unwrap();
         home
     }
@@ -305,7 +372,6 @@ mod tests {
         assert_eq!(login.token, "tb");
         assert_eq!(login.device_id, "dev-b");
         assert_eq!(login.user_id, "user-1");
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
@@ -319,7 +385,6 @@ mod tests {
         let login = jellyfin.login().unwrap();
         assert_eq!(login.device_id, "dev-c");
         assert_eq!(endpoint(&login.server, "/Sessions").as_str(), "https://example.org/jellyfin/Sessions");
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
@@ -331,7 +396,6 @@ mod tests {
         let login = jellyfin.kodi_login().unwrap();
         assert_eq!(login.token, "tk");
         assert_eq!(login.server.host_str(), Some("k"));
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
@@ -355,9 +419,9 @@ mod tests {
 
     #[test]
     fn writes_episode_lines() {
-        let episode = json!({"SeriesName": "Show", "ParentIndexNumber": 1, "IndexNumber": 2});
+        let episode: Item = serde_json::from_value(json!({"SeriesName": "Show", "ParentIndexNumber": 1, "IndexNumber": 2})).unwrap();
         assert_eq!(episode_line(&episode).as_deref(), Some("Show, S1 E2"));
-        assert_eq!(episode_line(&json!({"Name": "Film"})), None);
+        assert_eq!(episode_line(&Item::default()), None);
     }
 
     #[test]
@@ -368,9 +432,9 @@ mod tests {
 
     #[test]
     fn picks_the_active_user() {
-        let users = json!({"active": "b", "users": [{"id": "a"}, {"id": "b"}]});
-        assert_eq!(active_user(&users).unwrap()["id"], "b");
-        let users = json!({"active": "c", "users": [{"id": "a"}]});
-        assert_eq!(active_user(&users).unwrap()["id"], "a");
+        let pick = |users: Value| active_user(serde_json::from_value(users).unwrap()).and_then(|user| user.id);
+        assert_eq!(pick(json!({"active": "b", "users": [{"id": "a"}, {"id": "b"}]})).as_deref(), Some("b"));
+        assert_eq!(pick(json!({"active": "c", "users": [{"id": "a"}]})).as_deref(), Some("a"));
+        assert_eq!(pick(json!({"active": "c", "users": []})), None);
     }
 }

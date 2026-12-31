@@ -44,33 +44,34 @@ impl Identity {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::Folder;
 
     fn identity() -> Identity {
         Identity { name: "Host (VacuumTube)".into(), udn: "uuid:1f9b969a-9cb0-41aa-9c40-4a452310f544".into() }
     }
 
-    fn temporary_file(name: &str) -> std::path::PathBuf {
-        std::env::temp_dir().join(format!("htpc-control-identity-{name}-{}", std::process::id())).join("state/dial-identity.json")
+    fn temporary_file(name: &str) -> (Folder, std::path::PathBuf) {
+        let folder = Folder::new(name);
+        let file = folder.join("state/dial-identity.json");
+        (folder, file)
     }
 
     #[test]
     fn saves_and_loads_the_identity() {
-        let file = temporary_file("roundtrip");
+        let (_folder, file) = temporary_file("roundtrip");
         identity().save(&file).unwrap();
         assert_eq!(Identity::load(&file), Some(identity()));
-        let _ = std::fs::remove_dir_all(file.parent().unwrap().parent().unwrap());
     }
 
     #[test]
     fn a_missing_or_wrong_file_gives_no_identity() {
-        let file = temporary_file("wrong");
+        let (_folder, file) = temporary_file("wrong");
         assert_eq!(Identity::load(&file), None);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         for content in ["not json", r#"{"name":"A","udn":"no uuid"}"#, r#"{"name":"","udn":"uuid:x"}"#] {
             std::fs::write(&file, content).unwrap();
             assert_eq!(Identity::load(&file), None, "{content}");
         }
-        let _ = std::fs::remove_dir_all(file.parent().unwrap().parent().unwrap());
     }
 
     #[test]
