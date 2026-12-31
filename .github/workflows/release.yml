@@ -1,0 +1,104 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# A tag v1.2.3 builds htpc-control and publishes it as the release 1.2.3,
+# where the component control-api downloads it. A run by hand builds the same
+# and publishes nothing, to try the workflow before a tag. The job build makes
+# everything with a token that can only read. The job publish alone gets a
+# token that can write. It runs for a tag only, and it runs no code of the
+# repository.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  TARGET: x86_64-unknown-linux-musl
+
+# With a named shell, a step fails when a command in a pipe fails.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Program and OpenAPI document
+    needs: checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the Rust toolchain
+        working-directory: control
+        run: |
+          rustup toolchain install --profile minimal --no-self-update
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq musl-tools
+      - name: Read the version
+        id: version
+        working-directory: control
+        # The tag and Cargo.toml must name the same version, or the program would report another version than its release.
+        run: |
+          version=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "htpc-control") | .version')
+          echo "Cargo.toml has version $version"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::the tag is $GITHUB_REF_NAME, but control/Cargo.toml has version $version. The tag must be v$version."
+            exit 1
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+      - name: Take the message of the release
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        # A person writes it, because a list of commits does not tell a user what changed for them.
+        run: |
+          notes=".github/releases/$VERSION.md"
+          if ! grep -q '[^[:space:]]' "$notes"; then
+            echo "::error::$notes is missing or empty. Write the message of the release into it."
+            exit 1
+          fi
+          mkdir -p out/files
+          cp "$notes" out/notes.md
+      - name: Build
+        working-directory: control
+        run: cargo build --locked --release --target "$TARGET"
+      - name: Collect the files
+        run: |
+          cp "control/target/$TARGET/release/htpc-control" out/files/htpc-control-x86_64-linux
+          ./out/files/htpc-control-x86_64-linux openapi >out/files/openapi.yaml
+          cd out/files
+          sha256sum htpc-control-x86_64-linux >htpc-control-x86_64-linux.sha256
+          sha256sum openapi.yaml >openapi.yaml.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: out
+          if-no-files-found: error
+
+  publish:
+    name: Release
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: out
+      - name: Publish the release
+        # No release is a prerelease: the component control-api downloads from
+        # releases/latest, and that address leaves prereleases out.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes-file out/notes.md
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber out/files/*
