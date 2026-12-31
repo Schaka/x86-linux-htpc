@@ -36,7 +36,7 @@ check_settings() {
 # folder of the first argument.
 fetch_program() {
 	local download="$1" local_build
-	local_build="$(config_get CONTROL_BUILD_DIR /var/tmp/htpc-control)/htpc-control"
+	local_build="$(config_value CONTROL_BUILD_DIR /var/tmp/htpc-control)/htpc-control"
 	if [[ -x "${local_build}" ]]; then
 		printf '%s\n' "${local_build}"
 		return 0

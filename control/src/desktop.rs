@@ -51,7 +51,7 @@ pub(crate) async fn minimize_windows(runtime_dir: &Path) {
 pub(crate) async fn kill_flatpak(app_id: &str) {
     match process::run(Command::new("flatpak").args(["kill", app_id])).await {
         Ok(output) if output.status.success() => {}
-        Ok(output) => tracing::warn!("flatpak kill {app_id} failed: {}", output.status),
+        Ok(output) => tracing::warn!("flatpak kill {app_id} failed: {}: {}", output.status, String::from_utf8_lossy(&output.stderr).trim()),
         Err(error) => tracing::warn!("{error}"),
     }
 }

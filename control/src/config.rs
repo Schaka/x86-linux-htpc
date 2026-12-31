@@ -44,8 +44,9 @@ impl Config {
     /// value that does not parse are errors, so a typo never turns into a
     /// default.
     pub(crate) fn load(path: &Path) -> Result<Config> {
-        let text = match std::fs::read_to_string(path) {
-            Ok(text) => text,
+        // config_get reads bytes, so a comment in another encoding is no error.
+        let text = match std::fs::read(path) {
+            Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
             Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
             Err(error) => return Err(error).with_context(|| format!("cannot read {}", path.display())),
         };
@@ -163,6 +164,16 @@ mod tests {
         assert!(!config.dlna);
         assert!(!config.dial);
         assert_eq!(config.jellyfin_mpv, MpvBuild::Cb1);
+    }
+
+    #[test]
+    fn loads_a_file_that_is_not_utf8() {
+        let folder = Folder::new("encoding");
+        let file = folder.join("htpc.conf");
+        std::fs::write(&file, b"# K\xfcche\nCONTROL_NAME=K\xfcche\nCONTROL_API_PORT=9000\n").unwrap();
+        let config = Config::load(&file).unwrap();
+        assert_eq!(config.port, 9000);
+        assert_eq!(config.name, "K\u{fffd}che");
     }
 
     #[test]

@@ -14,7 +14,8 @@
 set -euo pipefail
 
 source_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-output_dir="${1:-/var/tmp/htpc-control}"
+# Absolute, because the build changes into the source folder.
+output_dir="$(realpath -m "${1:-/var/tmp/htpc-control}")"
 target=x86_64-unknown-linux-musl
 # The Alpine image of Rust builds for musl by default.
 container_image=docker.io/library/rust:1-alpine
@@ -25,6 +26,8 @@ fail() {
 }
 
 build_with_cargo() {
+	# rustup takes rust-toolchain.toml from the current folder.
+	cd "${source_dir}"
 	rustup target list --installed 2>/dev/null | grep -qx "${target}" ||
 		fail "Add the musl target first: rustup target add ${target}"
 	# ring compiles some C code. Without a musl-gcc, the gcc of the system

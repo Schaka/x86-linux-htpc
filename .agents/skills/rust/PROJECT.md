@@ -21,6 +21,8 @@
 ## What holds for this project alone
 
 - Errors are the type `Error` of `error.rs`, with the enum `ErrorKind`, because the REST API and the DLNA renderer turn the kind into their answer. `anyhow` is for the start of the service.
+- A message of `Error` is a sentence for a person, with a capital and a full stop, because the API and the apps show it.
+- Tests of a whole cast are in `src/workflow_tests.rs` and not in `tests/`, because they replace the start of a program, which the public surface of the crate does not allow.
 - The service has no authentication, by design. It is for the local network.
 - `process::run` stops the program that it started, but not the programs that this program started. The programs that the service runs are small senders that start none. A program that starts others needs `apps::run_detached`, where systemd ends the whole group.
 - A change of what a player answers gets a test with a real answer, with missing, null and unknown fields.

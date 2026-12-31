@@ -21,7 +21,8 @@ service_active() {
 }
 
 api_answers() {
-	curl -fsS -m 5 "http://127.0.0.1:${port}/health" | grep -q '"status":"ok"'
+	curl -fsS -m 5 "http://127.0.0.1:${port}/health" |
+		python3 -c 'import json, sys; sys.exit(json.load(sys.stdin)["status"] != "ok")'
 }
 
 renderer_answers() {
