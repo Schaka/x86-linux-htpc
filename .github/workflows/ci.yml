@@ -94,4 +94,6 @@ jobs:
           shellcheck --version
       - run: tools/check-repo.sh
       - name: Test the programs that need no hardware
-        run: python3 -B tools/test-power-key.py
+        run: |
+          python3 -B tools/test-power-key.py
+          python3 -B tools/test-htpc-screen.py

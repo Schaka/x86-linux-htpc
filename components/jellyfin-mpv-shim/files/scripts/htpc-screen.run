@@ -16,6 +16,10 @@
 # 3. It also gives mpv the movement and the clicks of a mouse or an air
 #    mouse, and draws a pointer on the OSD. On its own VT, mpv draws no
 #    pointer.
+# 4. On the signal SIGURG, it closes a window of mpv that has nothing to
+#    play, for example the library screen of the shim. htpc-control sends
+#    the signal when the screen must be free. SIGURG has no effect on a
+#    program that does not handle it.
 import json
 import os
 import select
@@ -152,6 +156,7 @@ class Screen:
         # sent each value once, the state above is a guess.
         self.known = set()
         self.release_at = None
+        self.close_requested = False
         self.devices = {}
         self.skipped = set()
         self.next_scan = 0.0
@@ -193,6 +198,17 @@ class Screen:
     def needs_screen(self):
         return (self.state["force-window"] or not self.state["idle-active"]
                 or self.state["vo-configured"])
+
+    def request_close(self, _signum=None, _frame=None):
+        self.close_requested = True
+
+    def close_idle_window(self):
+        """CLOSE_WIN is the key that the shim binds to hide its window. A
+        window with media is not closed: the player stops the media first."""
+        self.close_requested = False
+        if self.state["idle-active"] and self.state["force-window"]:
+            self.log("Close the idle window, because the screen must be free")
+            self.send("keypress", "CLOSE_WIN")
 
     def remember_previous_vt(self):
         current = active_vt()
@@ -411,6 +427,8 @@ class Screen:
             for name, fd in list(self.devices.items()):
                 if fd in ready:
                     self.read_device(name, fd)
+            if self.close_requested:
+                self.close_idle_window()
             if self.release_at is not None and time.monotonic() >= self.release_at:
                 self.release()
             if self.pointer_hide_at is not None and time.monotonic() >= self.pointer_hide_at:
@@ -433,7 +451,9 @@ def main():
     fd_option = next((arg for arg in sys.argv[1:] if arg.startswith("--mpv-ipc-fd=")), None)
     if fd_option is None:
         sys.exit("htpc-screen.run runs only as an mpv script.")
-    Screen(int(fd_option.split("=", 1)[1].split(":")[0])).run()
+    screen = Screen(int(fd_option.split("=", 1)[1].split(":")[0]))
+    signal.signal(signal.SIGURG, screen.request_close)
+    screen.run()
 
 
 if __name__ == "__main__":

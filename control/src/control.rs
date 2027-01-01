@@ -174,6 +174,10 @@ impl Controller {
             Source::Youtube if keep != Source::Youtube => self.youtube.pause().await?,
             Source::Idle | Source::Jellyfin | Source::Youtube | Source::Kodi | Source::Url => {}
         }
+        // The shim keeps the screen for its library without a playback.
+        if keep != Source::Jellyfin && !(keep == Source::Url && self.mpv.running().await) {
+            desktop::free_player_screen(Path::new(desktop::ACTIVE_VT), desktop::close_idle_player_window).await;
+        }
         Ok(())
     }
 
