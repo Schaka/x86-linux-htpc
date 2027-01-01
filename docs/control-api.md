@@ -51,7 +51,7 @@ The API and the DLNA renderer have no authentication. Each host of the local net
 | `POST /api/v1/play/url` | `{"url": "...", "title": "..."}` | Plays a media address in the player that fits it |
 | `POST /api/v1/playback/pause`, `resume`, `toggle`, `stop` | | Controls the player that plays |
 | `POST /api/v1/playback/seek` | `{"position": 600}` | Goes to a position in seconds |
-| `POST /api/v1/home` | | Stops all media, ends Kodi and VacuumTube, and minimizes the other app windows, so the home screen shows |
+| `POST /api/v1/home` | | Stops all media, closes the library screen of `jellyfin-mpv-shim`, ends Kodi and VacuumTube, and minimizes the other app windows, so the home screen shows |
 | `POST /api/v1/tv/wake` | | Sends Wake-on-LAN to `WAKE_ON_LAN_MACS`. Needs the component `network-wake`. |
 
 A start answers `202` with the player, for example `{"source": "youtube"}`. A control answers `204`. An error answers with a code and a sentence, for example `409` and `{"error": "nothing_plays", "message": "No player plays media."}`.
